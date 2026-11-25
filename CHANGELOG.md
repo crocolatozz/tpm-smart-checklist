@@ -2,6 +2,17 @@
 
 Semua perubahan penting pada **TPM Smart Checklist** dicatat dalam file ini.
 
+## [2.4.0] - 2026-11-25
+
+### Changed
+- **Latar Dark Mode Carbon dengan Aksen Emerald (`styles.css`, `content.js`)**: Mengubah latar dasar Dark Mode menjadi nuansa Carbon bersih agar logo hijau-emas semakin menonjol (`--bg-page: #090a0b`, `--bg-surface: #0f1412`, `--bg-subtle: #151d1a`, `--border-color: #1f2b26`, teks utama `#f8fafc`, teks sekunder `#94a3b8`), termasuk pada stylesheet Shadow DOM modal Pra-Eksekusi, Progres, dan Hasil Eksekusi di `content.js`, sambil tetap mempertahankan seluruh aksen emerald, palet Light Mode, 4 tab filter status, dan badge status equipment.
+- **Rebranding & Pembaruan URL ke Running Status (`storage.js`, `options.html`, `options.js`, `README.txt`)**: Memperbarui URL tujuan ke `https://crocolatozz.github.io/running-status/` (dengan `target="_blank" rel="noopener noreferrer"`) serta mengubah seluruh teks tampilan dari `"Running Status Checker"` menjadi `"Running Status"` tanpa mengubah nama variabel atau ID DOM internal.
+- **Penyempurnaan Footer Halaman Options (`options.html`, `options.js`, `styles.css`)**: Menghapus pil nomor versi pada footer paling bawah Options beserta referensi DOM terkait di `options.js`, dan memposisikan tulisan `"© 2026 — Developed by FIKRI"` rata tengah secara horizontal.
+- Pembaruan versi ekstensi ke `v2.4.0` pada `manifest.json`, `popup.html`, `options.html` (badge header), `README.md`, dan `README.txt`.
+
+### Removed
+- Menghapus elemen `#options-footer-ver` beserta referensi `elFooterVer` di `options.js` dari footer Halaman Options.
+
 ## [2.3.0] - 2026-11-20
 
 ### Changed

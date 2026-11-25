@@ -4,7 +4,7 @@ const LOCAL_STORAGE_KEY = 'tpm_smart_checklist_v1_state';
 const STORAGE_KEY = 'tpmConfig';
 
 export const DEFAULT_FIRESTORE_PROJECT_ID = 'urea1b-running-status';
-export const RUNNING_STATUS_CHECKER_URL = 'https://crocolatozz.github.io/running-status-checker/';
+export const RUNNING_STATUS_CHECKER_URL = 'https://crocolatozz.github.io/running-status/';
 export const OPERATOR_PRESETS = EQUIPMENT_DB;
 export const KEYWORD_TEMPLATES = TASK_KEYWORD_TEMPLATES;
 export const VALID_OPERATOR_IDS = ['op1', 'op2', 'op3'];

@@ -33,12 +33,12 @@
 }
 
 [data-theme="dark"] {
-  --bg-page: #060d0a;
-  --bg-surface: #0c1713;
-  --bg-subtle: #13221c;
-  --bg-inset: #08110d;
-  --bg-hover: #172a22;
-  --border-color: #1d332a;
+  --bg-page: #090a0b;
+  --bg-surface: #0f1412;
+  --bg-subtle: #151d1a;
+  --bg-inset: #0b0e0d;
+  --bg-hover: #1a2420;
+  --border-color: #1f2b26;
   --border-strong: rgba(16, 185, 129, 0.28);
   --text-primary: #f8fafc;
   --text-secondary: #cbd5e1;
@@ -1141,7 +1141,9 @@ body.is-options {
 .options-footer {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
+  width: 100%;
+  text-align: center;
   padding: 10px 4px 0;
   font-size: 12px;
   color: var(--text-muted);

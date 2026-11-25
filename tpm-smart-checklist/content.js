@@ -454,14 +454,14 @@
     row.style.outline = isNotExec ? '2px solid #f97316' : '2px solid #10b981';
     row.style.outlineOffset = '-2px';
     row.style.backgroundColor = isNotExec ? '#ffedd5' : '#d1fae5';
-    row.style.color = '#060d0a';
+    row.style.color = '#090a0b';
 
     const textEls = row.querySelectorAll('.fw-bold, .small.text-muted, td');
     for (const el of textEls) {
       if (!Object.prototype.hasOwnProperty.call(el.dataset, 'scrPrevColor')) {
         el.dataset.scrPrevColor = el.style.color || '';
       }
-      el.style.color = el.classList.contains('text-muted') ? '#334155' : '#060d0a';
+      el.style.color = el.classList.contains('text-muted') ? '#334155' : '#090a0b';
     }
 
     const taskCell = row.querySelector('td.task-column') || row.querySelector('td:nth-child(1)');
@@ -940,7 +940,7 @@
 
         position: fixed;
         inset: 0;
-        background: rgba(6, 13, 10, 0.56);
+        background: rgba(9, 10, 11, 0.56);
         backdrop-filter: blur(2px);
         display: flex;
         align-items: center;
@@ -949,10 +949,10 @@
       }
 
       .tpm-backdrop[data-theme="dark"] {
-        --bg-card: #0c1713;
-        --bg-subtle: #13221c;
-        --bg-inset: #060d0a;
-        --border-color: #1d332a;
+        --bg-card: #0f1412;
+        --bg-subtle: #151d1a;
+        --bg-inset: #090a0b;
+        --border-color: #1f2b26;
         --border-strong: rgba(16, 185, 129, 0.28);
         --text-primary: #f8fafc;
         --text-secondary: #cbd5e1;
@@ -969,7 +969,7 @@
         --amber-border: rgba(245, 158, 11, 0.45);
         --amber-soft: rgba(245, 158, 11, 0.18);
 
-        background: rgba(6, 13, 10, 0.72);
+        background: rgba(9, 10, 11, 0.72);
       }
 
       .tpm-modal {

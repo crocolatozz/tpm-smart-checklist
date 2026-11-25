@@ -5,7 +5,6 @@ import { EQUIPMENT_DB, TASK_KEYWORD_TEMPLATES } from './equipment-db.js';
 const elVersion = document.getElementById('options-version');
 const elDevBadge = document.getElementById('options-dev-badge');
 const elDevToggle = document.getElementById('dev-mode-toggle');
-const elFooterVer = document.getElementById('options-footer-ver');
 const elThemeBtn = document.getElementById('options-theme-btn');
 const elOpenRscBtn = document.getElementById('open-rsc-btn');
 
@@ -87,7 +86,7 @@ function renderStaticIcons() {
   elDevBadge.replaceChildren(createSvgIcon('code', 11), document.createTextNode('DEV'));
   elOpenRscBtn.replaceChildren(
     createSvgIcon('external-link', 14),
-    document.createTextNode('Buka Running Status Checker')
+    document.createTextNode('Buka Running Status')
   );
 }
 
@@ -458,7 +457,6 @@ async function init() {
     const manifest = chrome.runtime.getManifest();
     if (manifest && manifest.version) {
       elVersion.textContent = 'v' + manifest.version;
-      elFooterVer.textContent = 'v' + manifest.version;
     }
   }
 
