@@ -144,6 +144,62 @@ select:focus-visible {
   cursor: not-allowed;
 }
 
+.btn-primary.is-executing,
+.btn-primary.is-executing:disabled {
+  background-color: #e2e8f0;
+  border-color: #cbd5e1;
+  color: #475569;
+  opacity: 0.94;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+[data-theme="dark"] .btn-primary.is-executing,
+[data-theme="dark"] .btn-primary.is-executing:disabled {
+  background-color: #1c2220;
+  border-color: #2d3834;
+  color: #94a3b8;
+  opacity: 0.94;
+}
+
+.scr-spinner {
+  animation: scrSpin 750ms linear infinite;
+}
+
+@keyframes scrSpin {
+  to { transform: rotate(360deg); }
+}
+
+.exec-label {
+  display: inline-flex;
+  align-items: baseline;
+}
+
+.exec-dots {
+  display: inline-flex;
+  width: 1.15em;
+  justify-content: flex-start;
+  text-align: left;
+}
+
+.exec-dots span {
+  opacity: 0.15;
+  animation: scrDotPulse 1.2s infinite ease-in-out;
+}
+
+.exec-dots span:nth-child(2) {
+  animation-delay: 0.2s;
+}
+
+.exec-dots span:nth-child(3) {
+  animation-delay: 0.4s;
+}
+
+@keyframes scrDotPulse {
+  0%, 80%, 100% { opacity: 0.15; }
+  35%, 55% { opacity: 1; }
+}
+
 .btn-emerald-soft {
   background-color: var(--accent-soft);
   border-color: rgba(16, 185, 129, 0.45);

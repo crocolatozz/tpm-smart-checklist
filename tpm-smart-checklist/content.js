@@ -42,6 +42,16 @@
   let jumpPulseTimer = null;
   let activeModalState = null;
 
+  function getIsExecuting() {
+    if (window.__SCR_IS_RUNNING__) return true;
+    return Boolean(
+      activeModalState &&
+        (activeModalState.stage === 'loading' ||
+          activeModalState.stage === 'confirm' ||
+          activeModalState.stage === 'progress')
+    );
+  }
+
   function extractEquipmentTag(firstCell) {
     if (!firstCell) return '';
     const parts = [];
@@ -214,7 +224,8 @@
       rawAreaLabel: rawAreaLabel,
       headerTitle: matchedText,
       activeDateISO: activeDateISO,
-      activeDateFormatted: activeDateFormatted
+      activeDateFormatted: activeDateFormatted,
+      isExecuting: getIsExecuting()
     };
   }
 
@@ -536,6 +547,16 @@
     }
   }
 
+  function notifyExecutionStateChanged() {
+    safeRuntimeSend({
+      action: 'SCR_EXECUTION_STATE_CHANGED',
+      payload: {
+        isExecuting: getIsExecuting(),
+        stage: activeModalState ? activeModalState.stage : null
+      }
+    });
+  }
+
   function emitProgress(progressPayload, localCallback) {
     if (typeof localCallback === 'function') {
       try {
@@ -638,6 +659,7 @@
     }
 
     window.__SCR_IS_RUNNING__ = true;
+    notifyExecutionStateChanged();
 
     try {
       const cfg = options || {};
@@ -826,6 +848,7 @@
       };
     } finally {
       window.__SCR_IS_RUNNING__ = false;
+      notifyExecutionStateChanged();
     }
   }
 
@@ -1249,6 +1272,7 @@
       activeModalState.host.parentNode.removeChild(activeModalState.host);
     }
     activeModalState = null;
+    notifyExecutionStateChanged();
   }
 
   function openWorkflowModal(payload) {
@@ -1301,6 +1325,7 @@
 
     function renderLoadingRowsState() {
       state.stage = 'loading';
+      notifyExecutionStateChanged();
       modal.replaceChildren();
 
       const header = document.createElement('div');
@@ -1326,7 +1351,7 @@
       spinner.className = 'tpm-spinner';
       const msg = document.createElement('span');
       msg.className = 'tpm-progress-label';
-      msg.textContent = 'Memeriksa kestabilan DOM tabel web TPM...';
+      msg.textContent = 'Menunggu daftar tabel web TPM siap...';
       loadBox.appendChild(spinner);
       loadBox.appendChild(msg);
 
@@ -1336,6 +1361,7 @@
 
     function renderWarningNoRows() {
       state.stage = 'warning';
+      notifyExecutionStateChanged();
       modal.replaceChildren();
 
       const header = document.createElement('div');
@@ -1375,6 +1401,7 @@
 
     function renderStage3(result) {
       state.stage = 'completion';
+      notifyExecutionStateChanged();
       if (typeof state.restoreScroll === 'function') {
         state.restoreScroll();
         state.restoreScroll = null;
@@ -1511,6 +1538,7 @@
 
     async function startStage2Execution() {
       state.stage = 'progress';
+      notifyExecutionStateChanged();
       modal.replaceChildren();
 
       const header = document.createElement('div');
@@ -1603,6 +1631,7 @@
 
     function renderStage1Confirmation() {
       state.stage = 'confirm';
+      notifyExecutionStateChanged();
       modal.replaceChildren();
 
       const header = document.createElement('div');
@@ -1706,6 +1735,15 @@
 
       if (message.action === 'GET_PAGE_CONTEXT') {
         sendResponse(detectPageContext());
+        return false;
+      }
+
+      if (message.action === 'GET_EXECUTION_STATE') {
+        sendResponse({
+          ok: true,
+          isExecuting: getIsExecuting(),
+          stage: activeModalState ? activeModalState.stage : null
+        });
         return false;
       }
 

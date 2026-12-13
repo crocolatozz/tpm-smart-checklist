@@ -1,18 +1,18 @@
-TPM Smart Checklist v2.4.0
+TPM Smart Checklist v2.4.1
 ==========================
 
-Ekstensi Chrome Manifest V3 untuk otomasi checklist web TPM pada Operator 1, Operator 2, dan Operator 3 (berbasis Vue.js) dengan sinkronisasi Cloud Firestore (`urea1b-running-status`), deteksi web otomatis, dan tampilan ringkas bertema Carbon Dark / Light Emerald.
+Ekstensi Chrome untuk otomasi pengisian checklist web TPM pada Operator 1, Operator 2, dan Operator 3 dengan sinkronisasi data terpusat (`urea1b-running-status`), deteksi web otomatis, dan tampilan ringkas bertema Carbon Dark / Light Emerald.
 
 Fitur Utama:
-- Konfigurasi Terpusat Terkunci: Project ID (`urea1b-running-status`), `autoPullOnOpen`, `autoDetectShift`, `autoShowAllRows`, dan `clickDelayMs` (`150ms`) dikelola otomatis di belakang layar tanpa form konfigurasi teknis.
-- Sinkronisasi Cloud Firestore & Pengaman PATCH Keywords: Otomatis menarik status unit (`RUNNING`, `STANDBY`, `IGNORE`) dan `skipKeywords` saat Popup/Options dibuka, serta menyimpan perubahan Kata Kunci Pengecualian ke dokumen Firestore `config/tpm_settings` dengan `?updateMask.fieldPaths=skipKeywords` saat Dev Mode aktif agar field lain tetap aman.
-- Popup Ringkas 3 Shift & Status Otomatis: Dropdown shift dibatasi ketat ke `Morning Shift`, `Afternoon Shift`, dan `Night Shift` dengan fallback jam aktif, 3 pill status equipment (`RUNNING`, `STANDBY`, `IGNORE`) otomatis mengikuti operator web aktif (`0` redup saat di luar web TPM), serta seragam memakai istilah "Web".
-- Tema Visual Carbon Dark & Light Emerald (`v2.4.0`): Dark Mode Carbon pekat (`#090a0b`, `#0f1412`, `#151d1a`, border `#1f2b26`) agar logo hijau-emas tetap menonjol, Light Mode putih bersih (`#ffffff`, `#f5f7f6`, `#dce5e0`) dengan aksen emerald kontras (`#10b981` / `#059669`), sementara 4 tab filter (`ALL`, `RUNNING`, `STANDBY`, `IGNORE`) dan badge status tetap mempertahankan warna indikator semantiknya.
-- Modal Shadow DOM & Audit Sisa Unset Akurat: Mengecualikan shift lain saat menghitung Sisa Unset dan tetap mengaudit tugas berkala (`Daily`, `Weekly`, `Monthly`, `Optional`) berstatus `RUNNING`/`STANDBY` yang masih `Unset`.
+- Konfigurasi Terpusat Terkunci: Pengaturan server (`urea1b-running-status`), penarikan data otomatis saat dibuka, deteksi shift otomatis, tampilan seluruh baris, dan jeda klik (`150ms`) dikelola otomatis di belakang layar tanpa form konfigurasi teknis.
+- Sinkronisasi Data Terpusat & Pengaman Kata Kunci: Otomatis menarik status unit (`RUNNING`, `STANDBY`, `IGNORE`) dan kata kunci pengecualian saat Popup/Options dibuka, serta menyimpan perubahan Kata Kunci Pengecualian secara aman saat Dev Mode aktif.
+- State Eksekusi Sinkron & Anti Double-Click (`v2.4.1`): Saat pengisian checklist berjalan di layar web, tombol Execute terkunci (abu-abu jelas di Dark Mode & Light Mode) dengan ikon spinner berputar serta teks `Executing...` yang halus tanpa lompatan lebar, dan tetap sinkron meski Popup ditutup lalu dibuka kembali.
+- Bahasa Ramah Operator: Seluruh label dan pesan status (seperti `Lewati Kata Kunci Tugas saat RUNNING`, `Lewati Kata Kunci Tugas saat STANDBY`, dan pesan kendala) memakai bahasa Indonesia yang mudah dipahami operator sambil tetap mempertahankan istilah `Execute`, `Executing...`, `RUNNING`, `STOP`, `STANDBY`, `IGNORE`, dan `ALL`.
+- Tema Visual Carbon Dark & Light Emerald: Dark Mode Carbon pekat (`#090a0b`, `#0f1412`, `#151d1a`, border `#1f2b26`) agar logo hijau-emas tetap menonjol, Light Mode putih bersih (`#ffffff`, `#f5f7f6`, `#dce5e0`) dengan aksen emerald kontras (`#10b981` / `#059669`), serta 4 tab filter (`ALL`, `RUNNING`, `STANDBY`, `IGNORE`) dengan warna indikator semantik.
 
 Cara Pasang (Load Unpacked):
 1. Buka chrome://extensions dan aktifkan Developer mode.
 2. Klik "Load unpacked" lalu pilih folder "tpm-smart-checklist".
-3. Status unit otomatis tersinkronkan dari Cloud Firestore (`urea1b-running-status`) atau dapat dikelola melalui tombol "Buka Running Status" di Halaman Options.
+3. Status unit otomatis tersinkronkan dari server atau dapat dilihat melalui tombol "Buka Running Status" di Halaman Options.
 
 © 2026 — Developed by FIKRI

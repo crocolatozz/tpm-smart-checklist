@@ -403,10 +403,10 @@ async function addKeywordToGroup(groupKey, value) {
       skipRunningKeywords: updated.skipRunningKeywords,
       skipStandbyKeywords: updated.skipStandbyKeywords
     });
-    showToast('Kata kunci "' + clean + '" ditambahkan & tersimpan ke Firestore.', 'success');
+    showToast('Kata kunci "' + clean + '" ditambahkan & tersimpan ke server.', 'success');
   } catch (err) {
     showToast(
-      'Kata kunci "' + clean + '" disimpan lokal (gagal sync Firestore: ' +
+      'Kata kunci "' + clean + '" disimpan di perangkat (gagal terhubung ke server: ' +
       (err && err.message ? err.message : 'offline') + ').',
       'warning'
     );
@@ -426,10 +426,10 @@ async function removeKeywordFromGroup(groupKey, value) {
       skipRunningKeywords: updated.skipRunningKeywords,
       skipStandbyKeywords: updated.skipStandbyKeywords
     });
-    showToast('Kata kunci "' + value + '" dihapus & tersimpan ke Firestore.', 'info');
+    showToast('Kata kunci "' + value + '" dihapus & tersimpan ke server.', 'info');
   } catch (err) {
     showToast(
-      'Kata kunci "' + value + '" dihapus lokal (gagal sync Firestore: ' +
+      'Kata kunci "' + value + '" dihapus di perangkat (gagal terhubung ke server: ' +
       (err && err.message ? err.message : 'offline') + ').',
       'warning'
     );
@@ -501,7 +501,7 @@ async function init() {
     const nextDev = Boolean(elDevToggle.checked);
     const updated = await Storage.saveSettings({ devMode: nextDev });
     renderAll(updated);
-    showToast(nextDev ? 'Dev Mode aktif (mode edit terbuka).' : 'Dev Mode nonaktif (mode baca-saja).', 'info');
+    showToast(nextDev ? 'Dev Mode aktif (mode ubah data dibuka).' : 'Dev Mode nonaktif (mode hanya baca).', 'info');
   });
 
   elThemeBtn.addEventListener('click', async function () {

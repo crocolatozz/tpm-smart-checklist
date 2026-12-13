@@ -46,22 +46,103 @@ let pageContext = {
   activeDateISO: ''
 };
 let isBusy = false;
+let isExecutingOnPage = false;
+let isLaunchingExecute = false;
+let executionPollTimer = null;
+let lastExecuteVisualState = null;
 
-function renderButtonIcons(theme) {
+function renderHeaderIcons(theme) {
   hydrateIcons(document);
   elThemeBtn.replaceChildren(createSvgIcon(theme === 'dark' ? 'sun' : 'moon', 15));
   elOptionsBtn.replaceChildren(createSvgIcon('settings', 15));
   elDevBadge.replaceChildren(createSvgIcon('code', 11), document.createTextNode('DEV'));
-
   elDryRunBtn.replaceChildren(createSvgIcon('eye', 14), document.createTextNode('Dry Run'));
+}
+
+function renderExecuteButton(showExecuting) {
+  const executing = Boolean(showExecuting);
+  elExecuteBtn.setAttribute('aria-busy', executing ? 'true' : 'false');
+  elExecuteBtn.classList.toggle('is-executing', executing);
+
+  if (lastExecuteVisualState === executing && elExecuteBtn.childNodes.length > 0) {
+    return;
+  }
+  lastExecuteVisualState = executing;
+
+  if (executing) {
+    const spinner = createSvgIcon('loader', 14);
+    spinner.classList.add('scr-spinner');
+
+    const label = document.createElement('span');
+    label.className = 'exec-label';
+    label.appendChild(document.createTextNode('Executing'));
+
+    const dots = document.createElement('span');
+    dots.className = 'exec-dots';
+    dots.setAttribute('aria-hidden', 'true');
+    for (let i = 0; i < 3; i++) {
+      const dot = document.createElement('span');
+      dot.textContent = '.';
+      dots.appendChild(dot);
+    }
+    label.appendChild(dots);
+
+    elExecuteBtn.replaceChildren(spinner, label);
+    return;
+  }
+
   elExecuteBtn.replaceChildren(createSvgIcon('play', 14), document.createTextNode('Execute'));
+}
+
+function stopExecutionPoll() {
+  if (executionPollTimer !== null) {
+    clearInterval(executionPollTimer);
+    executionPollTimer = null;
+  }
+}
+
+async function pollExecutionStateOnce() {
+  try {
+    const tab = await queryActiveTab();
+    if (!tab || !tab.id) {
+      isExecutingOnPage = false;
+      updateExecuteAvailability();
+      return;
+    }
+    const res = await sendTabMessage(tab.id, { action: 'GET_EXECUTION_STATE' });
+    const nextExecuting = Boolean(res && res.isExecuting);
+    if (nextExecuting !== isExecutingOnPage) {
+      isExecutingOnPage = nextExecuting;
+      if (!isExecutingOnPage) isLaunchingExecute = false;
+      updateExecuteAvailability();
+    }
+  } catch (err) {
+    isExecutingOnPage = false;
+    isLaunchingExecute = false;
+    updateExecuteAvailability();
+  }
+}
+
+function syncExecutionPoll() {
+  if (isExecutingOnPage) {
+    if (executionPollTimer === null) {
+      executionPollTimer = setInterval(pollExecutionStateOnce, 750);
+    }
+  } else {
+    stopExecutionPoll();
+  }
 }
 
 function updateExecuteAvailability() {
   const isDev = Boolean(currentSettings.devMode);
   const blockedByGuard = !isDev && !pageContext.isValidPage;
+  const showExecuting = isExecutingOnPage || isLaunchingExecute;
 
-  elExecuteBtn.disabled = isBusy || blockedByGuard;
+  elExecuteBtn.disabled = isBusy || showExecuting || blockedByGuard;
+  elDryRunBtn.disabled = isBusy || showExecuting;
+  elScheduleFilter.disabled = isBusy || showExecuting;
+  renderExecuteButton(showExecuting);
+  syncExecutionPoll();
   elGuardHint.classList.toggle('is-hidden', !blockedByGuard);
 }
 
@@ -122,7 +203,7 @@ function renderSettings(settings, isInitialBoot) {
   Storage.applyTheme(settings.theme);
   document.body.classList.toggle('is-dev', isDev);
   elDevBadge.classList.toggle('is-hidden', !isDev);
-  renderButtonIcons(settings.theme);
+  renderHeaderIcons(settings.theme);
 
   if (isInitialBoot) {
     elScheduleFilter.value = Storage.detectActiveShiftByHour();
@@ -163,15 +244,13 @@ function hideProgress() {
 
 function setBusy(busy) {
   isBusy = busy;
-  elDryRunBtn.disabled = busy;
-  elScheduleFilter.disabled = busy;
   updateExecuteAvailability();
 }
 
 function queryActiveTab() {
   return new Promise((resolve, reject) => {
     if (typeof chrome === 'undefined' || !chrome.tabs || !chrome.tabs.query) {
-      reject(new Error('API chrome.tabs tidak tersedia di mode standalone ini.'));
+      reject(new Error('Fitur pemeriksaan tab tidak tersedia pada tampilan pratinjau ini.'));
       return;
     }
     chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
@@ -191,7 +270,7 @@ function queryActiveTab() {
 function injectContentScript(tabId) {
   return new Promise((resolve, reject) => {
     if (typeof chrome === 'undefined' || !chrome.scripting || !chrome.scripting.executeScript) {
-      reject(new Error('API chrome.scripting tidak tersedia.'));
+      reject(new Error('Fitur pembacaan halaman web tidak tersedia.'));
       return;
     }
     chrome.scripting.executeScript(
@@ -247,6 +326,7 @@ async function detectAndSyncPageContext() {
   try {
     const tab = await queryActiveTab();
     if (!tab || !tab.id) {
+      isExecutingOnPage = false;
       renderPageContext();
       return;
     }
@@ -261,13 +341,17 @@ async function detectAndSyncPageContext() {
         activeDateFormatted: ctx.activeDateFormatted || '-',
         activeDateISO: ctx.activeDateISO || ''
       };
+      isExecutingOnPage = Boolean(ctx.isExecuting);
 
       if (pageContext.isValidPage && pageContext.operatorKey && currentSettings.activeOperator !== pageContext.operatorKey) {
         const synced = await Storage.saveSettings({ activeOperator: pageContext.operatorKey });
         renderSettings(synced, false);
       }
+    } else {
+      isExecutingOnPage = false;
     }
   } catch (err) {
+    isExecutingOnPage = false;
     pageContext = {
       isValidPage: false,
       operatorKey: null,
@@ -306,7 +390,7 @@ async function triggerDryRun() {
     const tabUrl = tab.url || '';
 
     if (!Storage.matchesUrlPattern(tabUrl, Storage.LOCKED_CONFIG.targetUrlPattern)) {
-      setFeedback('URL tab aktif tidak cocok dengan pola target.', 'error');
+      setFeedback('Alamat web pada tab aktif tidak sesuai dengan target.', 'error');
       return;
     }
 
@@ -355,12 +439,13 @@ async function triggerDryRun() {
 }
 
 async function triggerExecuteWorkflow() {
-  if (isBusy) return;
+  if (isBusy || isLaunchingExecute || isExecutingOnPage) return;
   if (!currentSettings.devMode && !pageContext.isValidPage) {
     updateExecuteAvailability();
     return;
   }
 
+  isLaunchingExecute = true;
   setBusy(true);
 
   try {
@@ -372,6 +457,8 @@ async function triggerExecuteWorkflow() {
 
     if (!Storage.matchesUrlPattern(tabUrl, Storage.LOCKED_CONFIG.targetUrlPattern)) {
       setFeedback('Tab aktif bukan web TPM yang sesuai.', 'error');
+      isLaunchingExecute = false;
+      isExecutingOnPage = false;
       setBusy(false);
       return;
     }
@@ -406,26 +493,35 @@ async function triggerExecuteWorkflow() {
       function (response) {
         if (chrome.runtime && chrome.runtime.lastError) {
           setFeedback(chrome.runtime.lastError.message, 'error');
+          isLaunchingExecute = false;
+          isExecutingOnPage = false;
           setBusy(false);
           return;
         }
         if (!response || !response.ok) {
-          setFeedback((response && response.error) || 'Gagal membuka modal checklist pada tab aktif.', 'error');
+          setFeedback((response && response.error) || 'Gagal membuka jendela konfirmasi checklist pada tab aktif.', 'error');
+          isLaunchingExecute = false;
+          isExecutingOnPage = false;
           setBusy(false);
           return;
         }
+
+        isLaunchingExecute = false;
+        isExecutingOnPage = true;
+        setBusy(false);
 
         if (window.top === window.self) {
           window.close();
           return;
         }
 
-        setFeedback('Modal konfirmasi dibuka pada web TPM.', 'success');
-        setBusy(false);
+        setFeedback('Jendela konfirmasi dibuka pada web TPM.', 'success');
       }
     );
   } catch (err) {
     setFeedback(err && err.message ? err.message : 'Gagal terhubung ke web TPM.', 'error');
+    isLaunchingExecute = false;
+    isExecutingOnPage = false;
     setBusy(false);
   }
 }
@@ -438,13 +534,32 @@ async function init() {
     }
   }
 
+  window.addEventListener('pagehide', stopExecutionPoll);
+  window.addEventListener('unload', stopExecutionPoll);
+
   if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage) {
     chrome.runtime.onMessage.addListener(function (message) {
       if (!message || typeof message !== 'object') return;
-      if (message.action === 'SCR_EXECUTE_PROGRESS' && message.payload && currentSettings.devMode) {
-        showProgress(message.payload.current, message.payload.total);
+      if (message.action === 'SCR_EXECUTION_STATE_CHANGED' && message.payload) {
+        isExecutingOnPage = Boolean(message.payload.isExecuting);
+        if (!isExecutingOnPage) {
+          isLaunchingExecute = false;
+        }
+        updateExecuteAvailability();
+      }
+      if (message.action === 'SCR_EXECUTE_PROGRESS' && message.payload) {
+        if (message.payload.done === false) {
+          isExecutingOnPage = true;
+          updateExecuteAvailability();
+        }
+        if (currentSettings.devMode) {
+          showProgress(message.payload.current, message.payload.total);
+        }
       }
       if (message.action === 'SCR_WORKFLOW_COMPLETE' && message.payload) {
+        isExecutingOnPage = false;
+        isLaunchingExecute = false;
+        updateExecuteAvailability();
         if (currentSettings.devMode) {
           hideProgress();
           setFeedback(

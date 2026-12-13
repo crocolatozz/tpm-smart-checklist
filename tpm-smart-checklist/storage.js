@@ -301,7 +301,7 @@ async function fetchAllEquipmentDocs(projectId, signal) {
       signal: signal
     });
     if (!res.ok) {
-      throw new Error('Firestore equipments HTTP ' + res.status);
+      throw new Error('Gagal memuat data equipment (kode ' + res.status + ')');
     }
     const json = await res.json();
     if (Array.isArray(json && json.documents)) {
@@ -329,7 +329,7 @@ async function fetchTpmConfigDoc(projectId, signal) {
     return null;
   }
   if (!res.ok) {
-    throw new Error('Firestore config HTTP ' + res.status);
+    throw new Error('Gagal memuat pengaturan kata kunci (kode ' + res.status + ')');
   }
   return res.json();
 }
@@ -350,13 +350,13 @@ export async function pullFromFirestore(options) {
     if (!opts.silent) {
       await saveSettings({
         syncStatus: 'error',
-        syncMessage: err && err.message ? err.message : 'Gagal terhubung ke Firestore.'
+        syncMessage: err && err.message ? err.message : 'Gagal terhubung ke server data.'
       });
     }
     throw new Error(
       err && err.name === 'AbortError'
-        ? 'Koneksi Firestore timeout (cache lokal tetap digunakan).'
-        : (err && err.message) || 'Gagal menarik data dari Cloud Firestore.'
+        ? 'Koneksi ke server habis waktu (menggunakan data tersimpan).'
+        : (err && err.message) || 'Gagal menarik data dari server.'
     );
   }
 
@@ -421,8 +421,8 @@ export async function pullFromFirestore(options) {
     lastSyncAt: syncedAt,
     syncStatus: 'synced',
     syncMessage: equipmentUpdated
-      ? 'Pull berhasil (' + remoteStatusByTag.size + ' unit)'
-      : 'Pull selesai (0 unit remote; data lokal dipertahankan)'
+      ? 'Data berhasil diperbarui (' + remoteStatusByTag.size + ' unit)'
+      : 'Pembaruan selesai (0 unit dari server; data tersimpan dipertahankan)'
   });
 
   return {
@@ -494,15 +494,15 @@ export async function pushKeywordsToFirestore(overrideKeywords) {
   if (!cfgRes.ok) {
     await saveSettings({
       syncStatus: 'error',
-      syncMessage: 'Gagal menyimpan kata kunci ke Firestore (HTTP ' + cfgRes.status + ')'
+      syncMessage: 'Gagal menyimpan kata kunci ke server (kode ' + cfgRes.status + ')'
     });
-    throw new Error('Gagal menyimpan kata kunci ke Firestore (HTTP ' + cfgRes.status + ')');
+    throw new Error('Gagal menyimpan kata kunci ke server (kode ' + cfgRes.status + ')');
   }
 
   const nextSettings = await saveSettings({
     lastSyncAt: nowIso,
     syncStatus: 'synced',
-    syncMessage: 'Kata kunci pengecualian tersimpan ke Firestore'
+    syncMessage: 'Kata kunci pengecualian tersimpan ke server'
   });
 
   return {

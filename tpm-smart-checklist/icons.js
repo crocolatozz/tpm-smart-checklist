@@ -73,6 +73,9 @@ const ICON_PATHS = {
     { tag: 'polyline', attrs: { points: '7 8 3 12 7 16' } },
     { tag: 'line', attrs: { x1: '14', y1: '6', x2: '10', y2: '18' } },
     { tag: 'polyline', attrs: { points: '17 8 21 12 17 16' } }
+  ],
+  loader: [
+    { tag: 'path', attrs: { d: 'M21 12a9 9 0 1 1-6.219-8.56' } }
   ]
 };
 

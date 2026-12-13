@@ -2,6 +2,14 @@
 
 Semua perubahan penting pada **TPM Smart Checklist** dicatat dalam file ini.
 
+## [2.4.1] - 2026-12-13
+
+### Changed
+- **State Sibuk Tombol Execute (`popup.js`, `styles.css`, `icons.js`)**: Mengunci tombol `#execute-btn` (`disabled`, `aria-busy="true"`, class `is-executing`, dan `cursor: not-allowed`) dengan tampilan greyed-out kontras di Carbon Dark Mode maupun Light Mode selama pengisian checklist berlangsung, mengganti ikon Play dengan SVG spinner berputar (`.scr-spinner`), dan menampilkan teks `Executing...` dengan animasi titik-titik berurutan yang lebarnya stabil agar mencegah klik ganda serta loncatan tata letak.
+- **Sinkronisasi State Eksekusi Lintas Buka-Tutup Popup (`content.js`, `popup.js`)**: Menambahkan status `isExecuting` pada `GET_PAGE_CONTEXT`, handler `GET_EXECUTION_STATE`, serta event `SCR_EXECUTION_STATE_CHANGED` dan polling aman (`750ms` dengan cleanup `pagehide`/`unload`) sehingga popup yang ditutup lalu dibuka ulang tetap menampilkan `Executing...` saat proses masih berjalan, dan otomatis kembali normal menjadi `Execute` ketika proses selesai, dibatalkan, gagal, atau halaman web di-refresh.
+- **Audit Bahasa & Istilah Ramah Operator (`options.html`, `options.js`, `popup.js`, `content.js`, `storage.js`, `manifest.json`, `README.txt`)**: Menyederhanakan teks teknis/campuran agar mudah dipahami operator (termasuk `"Lewati Kata Kunci Tugas saat RUNNING"`, `"Lewati Kata Kunci Tugas saat STANDBY"`, `"Aturan Pengecualian Tugas (Berlaku untuk Semua Operator)"`, pesan kendala koneksi/tab, dan status pemuatan tabel) tanpa mengubah nama variabel, ID elemen, key penyimpanan, maupun istilah inti (`Execute`, `Executing...`, `RUNNING`, `STOP`, `STANDBY`, `IGNORE`, `ALL`).
+- Pembaruan versi ekstensi ke `v2.4.1` pada `manifest.json`, `popup.html`, `options.html` (badge header), `README.md`, dan `README.txt` sambil mempertahankan footer Options rata tengah tanpa pil versi.
+
 ## [2.4.0] - 2026-11-25
 
 ### Changed
