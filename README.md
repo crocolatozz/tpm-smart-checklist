@@ -1,23 +1,23 @@
 # Chrome Extension Studio Template (MV3 Workbench)
 
-Universal live-preview simulator untuk merancang dan men-debug Chrome/Edge Extension (**Manifest V3**) secara visual di Google AI Studio menggunakan **100% Vanilla HTML, CSS, dan JavaScript** tanpa bundler.
+Universal live-preview simulator bergaya browser Chrome native (**Universal Chrome Extension Workbench v1.3.0**) untuk merancang dan menguji Chrome/Edge Extension (**Manifest V3**) secara visual di Google AI Studio menggunakan **100% Vanilla HTML, CSS, dan JavaScript** tanpa bundler.
 
 ## Struktur Arsitektur Dua Lapis
 
     /
-    ├── index.html          # Universal Live Preview Simulator & Mock Chrome API
-    ├── package.json        # Minimal server config untuk preview AI Studio & GitHub import
-    ├── AI_RULES.md         # Standar koding, CSP Manifest V3, dan aturan hemat token AI
+    ├── index.html             # Native Chrome Browser Workbench, Multi-Tab, Side Panel & Mock MV3 API
+    ├── package.json           # Minimal server config untuk preview AI Studio & GitHub import
+    ├── AI_RULES.md            # Standar koding, CSP Manifest V3, dan aturan hemat token AI
     ├── CHANGELOG.md           # Catatan riwayat perubahan ekstensi
     ├── README.md              # Dokumentasi utama repository
     └── tpm-smart-checklist/   # Folder inti ekstensi TPM Smart Checklist (v2.4.1, siap Load Unpacked ke Chrome)
 
-## Alur Kerja Multi-Project (1 Repo, Beda Branch)
+## Fitur Utama Workbench (`index.html`)
 
-1. **Jaga Branch `main` Tetap Bersih:** Gunakan `main` khusus sebagai master template kosong.
-2. **Buat Branch Baru per Project:** Saat mulai ekstensi baru, buat branch baru dari `main` (misal: `tpm-smart-checklist`), lalu hubungkan ke workspace baru di AI Studio.
-3. **Isolasi File Ekstensi:** Simpan seluruh file ekstensi (`manifest.json`, `popup.html`, `options.html`, aset ikon, dan script) di dalam satu subfolder khusus `/tpm-smart-checklist/`.
-4. **Live Preview:** Ketik nama subfolder ekstensi pada input toolbar di `index.html` untuk menguji tampilan popup, halaman options, `chrome.storage.local`, dan simulasi pesan tab secara langsung.
+1. **Jendela Browser Chrome Native Terpadu:** Tab Strip (termasuk `+` Tab Baru `chrome://newtab`), tombol ikon ekstensi + badge & menu konteks di sisi kiri Address Bar, tombol Back/Forward, tombol Reload (`↻`) terpadu dengan pembersihan `loadGeneration`, Omnibox URL, Side Panel resizable dengan drag-shield, Floating Mini Window, dan DevTools Drawer (Console, Storage `local` & `session`, serta Manifest & Pre-Flight CSP Inspector).
+2. **Popover Auto-Sizing & Guard File Picker:** Popover popup (`Ctrl+Shift+E` atau klik ikon ekstensi) menyesuaikan ukuran secara dinamis (`260×120` s/d `800×600` px) dan tidak tertutup saat dialog file OS (`<input type="file">`) dibuka.
+3. **Target Web Simulator & Browsing Eksternal:** Mendukung halaman simulasi internal (`https://localhost/target-web` dengan tabel checklist TPM, Nested Form, dan Open Shadow DOM) serta browsing URL eksternal dengan detektor blokir embed (`X-Frame-Options` / CSP) dan opsi buka di tab browser asli.
+4. **Simulasi API MV3 Lengkap:** `chrome.storage.local` & `session`, `chrome.runtime`, `chrome.tabs`, `chrome.scripting` (`executeScript`, `insertCSS`, `removeCSS`), `content_scripts`, `background.service_worker`, `chrome.sidePanel`, `chrome.windows`, `chrome.downloads`, `chrome.permissions`, `chrome.i18n`, `chrome.alarms`, `chrome.notifications`, dan `chrome.action`.
 
 ## Cara Pasang ke Browser (Load Unpacked)
 
