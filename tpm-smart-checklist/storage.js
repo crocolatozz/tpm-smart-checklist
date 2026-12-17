@@ -26,6 +26,32 @@ const VALID_FILTERS = new Set([
 
 const VALID_STATES = new Set(['RUNNING', 'STANDBY', 'IGNORE']);
 const VALID_SYNC_STATUSES = new Set(['offline', 'synced', 'error']);
+export const MAX_EQUIPMENT_TAG_LENGTH = 25;
+
+let activePullPromise = null;
+let equipmentMutationEpoch = 0;
+let keywordMutationEpoch = 0;
+const pendingTagWrites = new Map();
+const tagPatchQueues = new Map();
+let keywordPatchQueue = Promise.resolve();
+
+export function validateEquipmentUpdate(tagId, nextStatus) {
+  const cleanTag = String(tagId || '').trim();
+  const cleanStatus = String(nextStatus || '').trim().toUpperCase();
+  if (!cleanTag) {
+    throw new Error('Tag equipment tidak boleh kosong.');
+  }
+  if (cleanTag.length > MAX_EQUIPMENT_TAG_LENGTH) {
+    throw new Error('Panjang tagId melebihi batas maksimal ' + MAX_EQUIPMENT_TAG_LENGTH + ' karakter.');
+  }
+  if (cleanTag.includes('/')) {
+    throw new Error('Tag equipment mengandung karakter tidak valid.');
+  }
+  if (!VALID_STATES.has(cleanStatus)) {
+    throw new Error('Status equipment tidak valid (harus RUNNING, STANDBY, atau IGNORE).');
+  }
+  return { tagId: cleanTag, status: cleanStatus };
+}
 
 export function normalizeKeywordArray(raw, fallbackList) {
   if (raw === undefined || raw === null) {
@@ -335,180 +361,375 @@ async function fetchTpmConfigDoc(projectId, signal) {
 }
 
 export async function pullFromFirestore(options) {
+  if (activePullPromise) {
+    return activePullPromise;
+  }
+
   const opts = options || {};
-  const current = await getSettings();
-  const projectId = LOCKED_CONFIG.projectId;
+  const pullPromise = (async function () {
+    const current = await getSettings();
+    const projectId = LOCKED_CONFIG.projectId;
+    const startEquipEpoch = equipmentMutationEpoch;
+    const startKeywordEpoch = keywordMutationEpoch;
 
-  let equipDocs;
-  let configDoc;
-  try {
-    [equipDocs, configDoc] = await Promise.all([
-      fetchAllEquipmentDocs(projectId, opts.signal),
-      fetchTpmConfigDoc(projectId, opts.signal)
-    ]);
-  } catch (err) {
-    if (!opts.silent) {
-      await saveSettings({
-        syncStatus: 'error',
-        syncMessage: err && err.message ? err.message : 'Gagal terhubung ke server data.'
-      });
+    let equipDocs;
+    let configDoc;
+    try {
+      [equipDocs, configDoc] = await Promise.all([
+        fetchAllEquipmentDocs(projectId, opts.signal),
+        fetchTpmConfigDoc(projectId, opts.signal)
+      ]);
+    } catch (err) {
+      if (!opts.silent) {
+        await saveSettings({
+          syncStatus: 'error',
+          syncMessage: err && err.message ? err.message : 'Gagal terhubung ke server data.'
+        });
+      }
+      throw new Error(
+        err && err.name === 'AbortError'
+          ? 'Koneksi ke server habis waktu (menggunakan data tersimpan).'
+          : (err && err.message) || 'Gagal menarik data dari server.'
+      );
     }
-    throw new Error(
-      err && err.name === 'AbortError'
-        ? 'Koneksi ke server habis waktu (menggunakan data tersimpan).'
-        : (err && err.message) || 'Gagal menarik data dari server.'
-    );
-  }
 
-  const remoteStatusByTag = new Map();
-  for (const doc of equipDocs || []) {
-    const fields = (doc && doc.fields) || {};
-    const nameTail = doc && typeof doc.name === 'string'
-      ? decodeURIComponent(doc.name.split('/').pop() || '')
-      : '';
-    const tag = String((fields.tag && fields.tag.stringValue) || nameTail).trim();
-    const status = String((fields.status && fields.status.stringValue) || '').trim().toUpperCase();
-    if (!tag || !VALID_STATES.has(status)) continue;
-    remoteStatusByTag.set(tag, status);
-  }
+    const remoteStatusByTag = new Map();
+    for (const doc of equipDocs || []) {
+      const fields = (doc && doc.fields) || {};
+      const nameTail = doc && typeof doc.name === 'string'
+        ? decodeURIComponent(doc.name.split('/').pop() || '')
+        : '';
+      const tag = String((fields.tag && fields.tag.stringValue) || nameTail).trim();
+      const status = String((fields.status && fields.status.stringValue) || '').trim().toUpperCase();
+      if (!tag || !VALID_STATES.has(status)) continue;
+      remoteStatusByTag.set(tag, status);
+    }
 
-  let mergedOperators = current.operators;
-  let equipmentUpdated = false;
-  if (remoteStatusByTag.size > 0) {
-    equipmentUpdated = true;
-    mergedOperators = {
-      op1: { ...(current.operators && current.operators.op1) },
-      op2: { ...(current.operators && current.operators.op2) },
-      op3: { ...(current.operators && current.operators.op3) }
-    };
-    for (const opId of VALID_OPERATOR_IDS) {
-      const opMap = mergedOperators[opId];
-      for (const tag of Object.keys(opMap)) {
-        if (remoteStatusByTag.has(tag)) {
-          opMap[tag] = remoteStatusByTag.get(tag);
+    const latest = equipmentMutationEpoch !== startEquipEpoch || keywordMutationEpoch !== startKeywordEpoch
+      ? await getSettings()
+      : current;
+
+    const nowMs = Date.now();
+    for (const [pendingTag, meta] of pendingTagWrites.entries()) {
+      if (meta && meta.inFlight) {
+        remoteStatusByTag.set(pendingTag, meta.status);
+      } else if (meta && meta.expiresAt > nowMs) {
+        remoteStatusByTag.set(pendingTag, meta.status);
+      } else {
+        pendingTagWrites.delete(pendingTag);
+      }
+    }
+
+    let mergedOperators = latest.operators;
+    let equipmentUpdated = false;
+    if (remoteStatusByTag.size > 0) {
+      equipmentUpdated = true;
+      mergedOperators = {
+        op1: { ...(latest.operators && latest.operators.op1) },
+        op2: { ...(latest.operators && latest.operators.op2) },
+        op3: { ...(latest.operators && latest.operators.op3) }
+      };
+      for (const opId of VALID_OPERATOR_IDS) {
+        const opMap = mergedOperators[opId];
+        for (const tag of Object.keys(opMap)) {
+          if (remoteStatusByTag.has(tag)) {
+            opMap[tag] = remoteStatusByTag.get(tag);
+          }
         }
       }
     }
+
+    const configFields = configDoc && configDoc.fields ? configDoc.fields : null;
+    const nestedSkipFields =
+      configFields &&
+      configFields.skipKeywords &&
+      configFields.skipKeywords.mapValue &&
+      configFields.skipKeywords.mapValue.fields
+        ? configFields.skipKeywords.mapValue.fields
+        : null;
+
+    const preserveLocalKeywords = keywordMutationEpoch !== startKeywordEpoch;
+    const nextSkipRunning = preserveLocalKeywords
+      ? latest.skipRunningKeywords
+      : configFields && configFields.skipRunningKeywords !== undefined
+        ? extractFirestoreStringArray(configFields.skipRunningKeywords)
+        : nestedSkipFields && nestedSkipFields.running !== undefined
+          ? extractFirestoreStringArray(nestedSkipFields.running)
+          : latest.skipRunningKeywords;
+    const nextSkipStandby = preserveLocalKeywords
+      ? latest.skipStandbyKeywords
+      : configFields && configFields.skipStandbyKeywords !== undefined
+        ? extractFirestoreStringArray(configFields.skipStandbyKeywords)
+        : nestedSkipFields && nestedSkipFields.standby !== undefined
+          ? extractFirestoreStringArray(nestedSkipFields.standby)
+          : latest.skipStandbyKeywords;
+
+    const syncedAt = new Date().toISOString();
+    const nextSettings = await saveSettings({
+      operators: mergedOperators,
+      skipRunningKeywords: nextSkipRunning,
+      skipStandbyKeywords: nextSkipStandby,
+      lastSyncAt: syncedAt,
+      syncStatus: 'synced',
+      syncMessage: equipmentUpdated
+        ? 'Data berhasil diperbarui (' + remoteStatusByTag.size + ' unit)'
+        : 'Pembaruan selesai (0 unit dari server; data tersimpan dipertahankan)'
+    });
+
+    return {
+      settings: nextSettings,
+      remoteUnitCount: remoteStatusByTag.size,
+      equipmentUpdated: equipmentUpdated,
+      configFound: Boolean(configDoc)
+    };
+  })();
+
+  activePullPromise = pullPromise;
+  try {
+    return await pullPromise;
+  } finally {
+    if (activePullPromise === pullPromise) {
+      activePullPromise = null;
+    }
   }
-
-  const configFields = configDoc && configDoc.fields ? configDoc.fields : null;
-  const nestedSkipFields =
-    configFields &&
-    configFields.skipKeywords &&
-    configFields.skipKeywords.mapValue &&
-    configFields.skipKeywords.mapValue.fields
-      ? configFields.skipKeywords.mapValue.fields
-      : null;
-
-  const nextSkipRunning =
-    configFields && configFields.skipRunningKeywords !== undefined
-      ? extractFirestoreStringArray(configFields.skipRunningKeywords)
-      : nestedSkipFields && nestedSkipFields.running !== undefined
-        ? extractFirestoreStringArray(nestedSkipFields.running)
-        : current.skipRunningKeywords;
-  const nextSkipStandby =
-    configFields && configFields.skipStandbyKeywords !== undefined
-      ? extractFirestoreStringArray(configFields.skipStandbyKeywords)
-      : nestedSkipFields && nestedSkipFields.standby !== undefined
-        ? extractFirestoreStringArray(nestedSkipFields.standby)
-        : current.skipStandbyKeywords;
-
-  const syncedAt = new Date().toISOString();
-  const nextSettings = await saveSettings({
-    operators: mergedOperators,
-    skipRunningKeywords: nextSkipRunning,
-    skipStandbyKeywords: nextSkipStandby,
-    lastSyncAt: syncedAt,
-    syncStatus: 'synced',
-    syncMessage: equipmentUpdated
-      ? 'Data berhasil diperbarui (' + remoteStatusByTag.size + ' unit)'
-      : 'Pembaruan selesai (0 unit dari server; data tersimpan dipertahankan)'
-  });
-
-  return {
-    settings: nextSettings,
-    remoteUnitCount: remoteStatusByTag.size,
-    equipmentUpdated: equipmentUpdated,
-    configFound: Boolean(configDoc)
-  };
 }
 
 export async function pushKeywordsToFirestore(overrideKeywords) {
-  const current = await getSettings();
-  const projectId = LOCKED_CONFIG.projectId;
-  const nowIso = new Date().toISOString();
+  keywordMutationEpoch++;
+  const runWrite = async function () {
+    const current = await getSettings();
+    const projectId = LOCKED_CONFIG.projectId;
+    const nowIso = new Date().toISOString();
 
-  const skipRun = Array.isArray(overrideKeywords && overrideKeywords.skipRunningKeywords)
-    ? overrideKeywords.skipRunningKeywords
-    : Array.isArray(current.skipRunningKeywords)
-      ? current.skipRunningKeywords
-      : [];
-  const skipStby = Array.isArray(overrideKeywords && overrideKeywords.skipStandbyKeywords)
-    ? overrideKeywords.skipStandbyKeywords
-    : Array.isArray(current.skipStandbyKeywords)
-      ? current.skipStandbyKeywords
-      : [];
+    const skipRun = Array.isArray(overrideKeywords && overrideKeywords.skipRunningKeywords)
+      ? overrideKeywords.skipRunningKeywords
+      : Array.isArray(current.skipRunningKeywords)
+        ? current.skipRunningKeywords
+        : [];
+    const skipStby = Array.isArray(overrideKeywords && overrideKeywords.skipStandbyKeywords)
+      ? overrideKeywords.skipStandbyKeywords
+      : Array.isArray(current.skipStandbyKeywords)
+        ? current.skipStandbyKeywords
+        : [];
 
-  const configUrl =
+    const configUrl =
+      'https://firestore.googleapis.com/v1/projects/' +
+      encodeURIComponent(projectId) +
+      '/databases/(default)/documents/config/tpm_settings' +
+      '?updateMask.fieldPaths=skipKeywords&updateMask.fieldPaths=skipRunningKeywords&updateMask.fieldPaths=skipStandbyKeywords&updateMask.fieldPaths=updatedAt';
+
+    const cfgRes = await fetch(configUrl, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fields: {
+          skipKeywords: {
+            mapValue: {
+              fields: {
+                running: {
+                  arrayValue: {
+                    values: skipRun.map((s) => ({ stringValue: s }))
+                  }
+                },
+                standby: {
+                  arrayValue: {
+                    values: skipStby.map((s) => ({ stringValue: s }))
+                  }
+                }
+              }
+            }
+          },
+          skipRunningKeywords: {
+            arrayValue: {
+              values: skipRun.map((s) => ({ stringValue: s }))
+            }
+          },
+          skipStandbyKeywords: {
+            arrayValue: {
+              values: skipStby.map((s) => ({ stringValue: s }))
+            }
+          },
+          updatedAt: { timestampValue: nowIso }
+        }
+      })
+    });
+
+    if (!cfgRes.ok) {
+      await saveSettings({
+        syncStatus: 'error',
+        syncMessage: 'Gagal menyimpan kata kunci ke server (kode ' + cfgRes.status + ')'
+      });
+      throw new Error('Gagal menyimpan kata kunci ke server (kode ' + cfgRes.status + ')');
+    }
+
+    const nextSettings = await saveSettings({
+      lastSyncAt: nowIso,
+      syncStatus: 'synced',
+      syncMessage: 'Kata kunci pengecualian tersimpan ke server'
+    });
+
+    return {
+      ok: true,
+      settings: nextSettings
+    };
+  };
+
+  const chained = keywordPatchQueue.then(runWrite, runWrite);
+  keywordPatchQueue = chained.catch(function () {});
+  return chained;
+}
+
+async function patchSingleEquipmentDoc(projectId, tagId, status, nowIso, options) {
+  const opts = options || {};
+  const url =
     'https://firestore.googleapis.com/v1/projects/' +
     encodeURIComponent(projectId) +
-    '/databases/(default)/documents/config/tpm_settings' +
-    '?updateMask.fieldPaths=skipKeywords&updateMask.fieldPaths=skipRunningKeywords&updateMask.fieldPaths=skipStandbyKeywords&updateMask.fieldPaths=updatedAt';
+    '/databases/(default)/documents/equipments/' +
+    encodeURIComponent(tagId) +
+    '?updateMask.fieldPaths=tag&updateMask.fieldPaths=status&updateMask.fieldPaths=updatedAt';
 
-  const cfgRes = await fetch(configUrl, {
+  const fetchOpts = {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       fields: {
-        skipKeywords: {
-          mapValue: {
-            fields: {
-              running: {
-                arrayValue: {
-                  values: skipRun.map((s) => ({ stringValue: s }))
-                }
-              },
-              standby: {
-                arrayValue: {
-                  values: skipStby.map((s) => ({ stringValue: s }))
-                }
-              }
-            }
-          }
-        },
-        skipRunningKeywords: {
-          arrayValue: {
-            values: skipRun.map((s) => ({ stringValue: s }))
-          }
-        },
-        skipStandbyKeywords: {
-          arrayValue: {
-            values: skipStby.map((s) => ({ stringValue: s }))
-          }
-        },
+        tag: { stringValue: tagId },
+        status: { stringValue: status },
         updatedAt: { timestampValue: nowIso }
       }
     })
+  };
+  if (opts.signal) fetchOpts.signal = opts.signal;
+  if (opts.keepalive) fetchOpts.keepalive = true;
+
+  const res = await fetch(url, fetchOpts);
+  if (!res.ok) {
+    throw new Error('Gagal memperbarui status ' + tagId + ' (kode ' + res.status + ')');
+  }
+  return res.json().catch(function () {
+    return null;
+  });
+}
+
+function enqueueTagPatch(tagId, nextStatus, options) {
+  const prevQueue = tagPatchQueues.get(tagId) || Promise.resolve();
+  const projectId = LOCKED_CONFIG.projectId;
+  const writeToken = ++equipmentMutationEpoch;
+
+  pendingTagWrites.set(tagId, {
+    status: nextStatus,
+    inFlight: true,
+    token: writeToken,
+    expiresAt: Date.now() + 8000
   });
 
-  if (!cfgRes.ok) {
-    await saveSettings({
-      syncStatus: 'error',
-      syncMessage: 'Gagal menyimpan kata kunci ke server (kode ' + cfgRes.status + ')'
-    });
-    throw new Error('Gagal menyimpan kata kunci ke server (kode ' + cfgRes.status + ')');
+  const task = prevQueue.catch(function () {}).then(async function () {
+    const nowIso = new Date().toISOString();
+    try {
+      await patchSingleEquipmentDoc(projectId, tagId, nextStatus, nowIso, options);
+      const currentMeta = pendingTagWrites.get(tagId);
+      if (currentMeta && currentMeta.token === writeToken) {
+        pendingTagWrites.set(tagId, {
+          status: nextStatus,
+          inFlight: false,
+          token: writeToken,
+          expiresAt: Date.now() + 4000
+        });
+      }
+      return { tagId: tagId, status: nextStatus, updatedAt: nowIso };
+    } catch (err) {
+      const currentMeta = pendingTagWrites.get(tagId);
+      if (currentMeta && currentMeta.token === writeToken) {
+        pendingTagWrites.delete(tagId);
+      }
+      throw err;
+    }
+  });
+
+  tagPatchQueues.set(tagId, task);
+  task.finally(function () {
+    if (tagPatchQueues.get(tagId) === task) {
+      tagPatchQueues.delete(tagId);
+    }
+  });
+  return task;
+}
+
+export async function pushEquipmentStatusesToFirestore(updates, options) {
+  const entriesRaw = updates instanceof Map
+    ? Array.from(updates.entries())
+    : Array.isArray(updates)
+      ? updates
+      : updates && typeof updates === 'object'
+        ? Object.entries(updates)
+        : [];
+
+  if (entriesRaw.length === 0) {
+    const current = await getSettings();
+    return { ok: true, updatedCount: 0, settings: current };
   }
 
-  const nextSettings = await saveSettings({
-    lastSyncAt: nowIso,
-    syncStatus: 'synced',
-    syncMessage: 'Kata kunci pengecualian tersimpan ke server'
-  });
+  const normalizedMap = new Map();
+  for (const [rawTag, rawStatus] of entriesRaw) {
+    const validated = validateEquipmentUpdate(rawTag, rawStatus);
+    normalizedMap.set(validated.tagId, validated.status);
+  }
 
-  return {
-    ok: true,
-    settings: nextSettings
-  };
+  const validatedList = Array.from(normalizedMap.entries());
+  const batchEpoch = equipmentMutationEpoch + validatedList.length;
+
+  try {
+    const results = await Promise.all(
+      validatedList.map(([tagId, status]) => enqueueTagPatch(tagId, status, options))
+    );
+
+    const current = await getSettings();
+    const nextOps = {
+      op1: { ...(current.operators && current.operators.op1) },
+      op2: { ...(current.operators && current.operators.op2) },
+      op3: { ...(current.operators && current.operators.op3) }
+    };
+
+    for (const opId of VALID_OPERATOR_IDS) {
+      const opMap = nextOps[opId];
+      for (const [tagId, status] of validatedList) {
+        if (Object.prototype.hasOwnProperty.call(opMap, tagId)) {
+          const pendingMeta = pendingTagWrites.get(tagId);
+          opMap[tagId] = pendingMeta ? pendingMeta.status : status;
+        }
+      }
+    }
+
+    const syncedAt = (results[0] && results[0].updatedAt) || new Date().toISOString();
+    const nextSettings = await saveSettings({
+      operators: nextOps,
+      lastSyncAt: syncedAt,
+      syncStatus: 'synced',
+      syncMessage:
+        validatedList.length === 1
+          ? validatedList[0][0] + ' → ' + validatedList[0][1] + ' tersimpan ke server'
+          : validatedList.length + ' unit tersimpan ke server'
+    });
+
+    return {
+      ok: true,
+      updatedCount: validatedList.length,
+      superseded: equipmentMutationEpoch > batchEpoch,
+      settings: nextSettings
+    };
+  } catch (err) {
+    const message = err && err.message ? err.message : 'Gagal mengirim status unit ke server.';
+    await saveSettings({
+      syncStatus: 'error',
+      syncMessage: message
+    });
+    throw err instanceof Error ? err : new Error(message);
+  }
+}
+
+export async function pushEquipmentStatusToFirestore(tagId, nextStatus, options) {
+  const validated = validateEquipmentUpdate(tagId, nextStatus);
+  return pushEquipmentStatusesToFirestore([[validated.tagId, validated.status]], options);
 }
 
 export function onChanged(callback) {
@@ -587,10 +808,12 @@ export const TPMStorage = {
   DEFAULT_FIRESTORE_PROJECT_ID,
   RUNNING_STATUS_CHECKER_URL,
   LOCKED_CONFIG,
+  MAX_EQUIPMENT_TAG_LENGTH,
   EQUIPMENT_DB,
   OPERATOR_PRESETS,
   KEYWORD_TEMPLATES,
   VALID_OPERATOR_IDS,
+  validateEquipmentUpdate,
   normalizeKeywordArray,
   buildDefaultEquipmentMap,
   createDefaultSettings,
@@ -600,6 +823,8 @@ export const TPMStorage = {
   saveOperatorMap,
   pullFromFirestore,
   pushKeywordsToFirestore,
+  pushEquipmentStatusToFirestore,
+  pushEquipmentStatusesToFirestore,
   onChanged,
   countEquipmentStates,
   matchesUrlPattern,

@@ -76,6 +76,28 @@ const ICON_PATHS = {
   ],
   loader: [
     { tag: 'path', attrs: { d: 'M21 12a9 9 0 1 1-6.219-8.56' } }
+  ],
+  radio: [
+    { tag: 'path', attrs: { d: 'M4.9 19.1C1 15.2 1 8.8 4.9 4.9' } },
+    { tag: 'path', attrs: { d: 'M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5' } },
+    { tag: 'circle', attrs: { cx: '12', cy: '12', r: '2' } },
+    { tag: 'path', attrs: { d: 'M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5' } },
+    { tag: 'path', attrs: { d: 'M19.1 4.9C23 8.8 23 15.1 19.1 19' } }
+  ],
+  'refresh-cw': [
+    { tag: 'path', attrs: { d: 'M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8' } },
+    { tag: 'path', attrs: { d: 'M21 3v5h-5' } },
+    { tag: 'path', attrs: { d: 'M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16' } },
+    { tag: 'path', attrs: { d: 'M8 16H3v5' } }
+  ],
+  'wifi-off': [
+    { tag: 'path', attrs: { d: 'M12 20h.01' } },
+    { tag: 'path', attrs: { d: 'M8.5 16.429a5 5 0 0 1 7 0' } },
+    { tag: 'path', attrs: { d: 'M5 12.859a10 10 0 0 1 5.17-2.69' } },
+    { tag: 'path', attrs: { d: 'M19 12.859a10 10 0 0 0-2.007-1.523' } },
+    { tag: 'path', attrs: { d: 'M2 8.82a15 15 0 0 1 4.177-2.643' } },
+    { tag: 'path', attrs: { d: 'M22 8.82a15 15 0 0 0-11.288-3.764' } },
+    { tag: 'path', attrs: { d: 'm2 2 20 20' } }
   ]
 };
 

@@ -4,6 +4,7 @@ import { EQUIPMENT_DB, TASK_KEYWORD_TEMPLATES } from './equipment-db.js';
 
 const elVersion = document.getElementById('options-version');
 const elDevBadge = document.getElementById('options-dev-badge');
+const elSyncPill = document.getElementById('options-sync-pill');
 const elDevToggle = document.getElementById('dev-mode-toggle');
 const elThemeBtn = document.getElementById('options-theme-btn');
 const elOpenRscBtn = document.getElementById('open-rsc-btn');
@@ -28,10 +29,22 @@ const elCountStandby = document.getElementById('count-standby');
 const elCountIgnore = document.getElementById('count-ignore');
 const elToastContainer = document.getElementById('toast-container');
 
+const AUTO_SYNC_INTERVAL_MS = 30000;
+const AUTO_SYNC_TIMEOUT_MS = 6000;
+const EQUIP_PUSH_DEBOUNCE_MS = 280;
+
 let currentSettings = Storage.createDefaultSettings();
 let selectedOpId = 'op1';
 let lastSyncedActiveOp = 'op1';
 let activeFilter = 'ALL';
+let syncRuntimeState = 'syncing';
+let syncErrorDetail = '';
+let isAutoSyncInFlight = false;
+let autoSyncTimerId = null;
+let lastAutoSyncAttemptAt = 0;
+let activePushCount = 0;
+const pendingEquipPushMap = new Map();
+let equipPushDebounceTimer = null;
 
 function showToast(message, variant) {
   const tone = ['success', 'info', 'warning', 'error'].includes(variant) ? variant : 'info';
@@ -81,9 +94,65 @@ function renderThemeButton(theme) {
   );
 }
 
+function formatSyncTimestamp(iso) {
+  if (!iso) return '';
+  try {
+    const dt = new Date(iso);
+    if (Number.isNaN(dt.getTime())) return '';
+    return dt.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  } catch (err) {
+    return '';
+  }
+}
+
+function renderSyncPill() {
+  if (!elSyncPill) return;
+  const projectId = (Storage.LOCKED_CONFIG && Storage.LOCKED_CONFIG.projectId) || 'urea1b-project-database';
+  const isOfflineNet = typeof navigator !== 'undefined' && navigator.onLine === false;
+  const isActivelySyncing = syncRuntimeState === 'syncing' || isAutoSyncInFlight || activePushCount > 0 || pendingEquipPushMap.size > 0;
+
+  let mode = 'offline';
+  let iconName = 'wifi-off';
+  let label = 'Sync Offline';
+  let tooltip = 'Offline — memakai data tersimpan di perangkat';
+
+  if (isActivelySyncing && !isOfflineNet) {
+    mode = 'syncing';
+    iconName = 'refresh-cw';
+    label = 'Menyinkronkan...';
+    tooltip = 'Menyinkronkan data dengan ' + projectId + '...';
+  } else if (isOfflineNet || syncRuntimeState === 'offline') {
+    mode = 'offline';
+    iconName = 'wifi-off';
+    label = 'Sync Offline';
+    tooltip = 'Jaringan offline — memakai data tersimpan';
+  } else if (syncRuntimeState === 'error' || currentSettings.syncStatus === 'error') {
+    mode = 'error';
+    iconName = 'alert-triangle';
+    label = 'Sync Gagal';
+    tooltip = syncErrorDetail || currentSettings.syncMessage || ('Gagal terhubung ke ' + projectId);
+  } else if (syncRuntimeState === 'live' || currentSettings.syncStatus === 'synced') {
+    mode = 'live';
+    iconName = 'radio';
+    label = 'Live Sync';
+    const timeText = formatSyncTimestamp(currentSettings.lastSyncAt);
+    tooltip = 'Auto-sync aktif (' + projectId + ')' + (timeText ? ' • Terakhir: ' + timeText : '');
+  }
+
+  elSyncPill.className = 'live-sync-pill is-' + mode;
+  elSyncPill.title = tooltip;
+
+  const iconEl = createSvgIcon(iconName, 12);
+  if (mode === 'syncing') {
+    iconEl.classList.add('scr-spinner');
+  }
+  elSyncPill.replaceChildren(iconEl, document.createTextNode(label));
+}
+
 function renderStaticIcons() {
   hydrateIcons(document);
   elDevBadge.replaceChildren(createSvgIcon('code', 11), document.createTextNode('DEV'));
+  renderSyncPill();
   elOpenRscBtn.replaceChildren(
     createSvgIcon('external-link', 14),
     document.createTextNode('Buka Running Status')
@@ -367,21 +436,135 @@ function renderAll(settings) {
   elDevToggle.checked = isDev;
   elDevBadge.classList.toggle('is-hidden', !isDev);
   renderThemeButton(settings.theme);
+  renderSyncPill();
 
   renderKeywordControl(elSkipRunningSelect, elSkipRunningPills, settings.skipRunningKeywords, 'running', isDev);
   renderKeywordControl(elSkipStandbySelect, elSkipStandbyPills, settings.skipStandbyKeywords, 'standby', isDev);
   renderEquipmentList();
 }
 
-async function silentAutoPullOnOptionsOpen() {
+async function runLiveAutoSync() {
+  if (isAutoSyncInFlight) return;
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    syncRuntimeState = 'offline';
+    syncErrorDetail = 'Perangkat sedang offline.';
+    renderSyncPill();
+    return;
+  }
+
+  isAutoSyncInFlight = true;
+  lastAutoSyncAttemptAt = Date.now();
+  syncRuntimeState = 'syncing';
+  renderSyncPill();
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(function () {
+    controller.abort();
+  }, AUTO_SYNC_TIMEOUT_MS);
+
   try {
-    const res = await Storage.pullFromFirestore({ silent: true });
+    const res = await Storage.pullFromFirestore({
+      silent: true,
+      signal: controller.signal
+    });
+    syncRuntimeState = 'live';
+    syncErrorDetail = '';
     if (res && res.settings) {
       renderAll(res.settings);
     }
   } catch (err) {
-    // Keep cached data quietly on network failure
+    const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    syncRuntimeState = isOffline ? 'offline' : 'error';
+    syncErrorDetail = err && err.message ? err.message : 'Gagal menyinkronkan data dari server.';
+  } finally {
+    clearTimeout(timeoutId);
+    isAutoSyncInFlight = false;
+    renderSyncPill();
   }
+}
+
+function stopAutoSyncPolling() {
+  if (autoSyncTimerId !== null) {
+    clearInterval(autoSyncTimerId);
+    autoSyncTimerId = null;
+  }
+}
+
+function startAutoSyncPolling() {
+  stopAutoSyncPolling();
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+    return;
+  }
+  autoSyncTimerId = setInterval(function () {
+    runLiveAutoSync();
+  }, AUTO_SYNC_INTERVAL_MS);
+}
+
+async function flushEquipmentPush(opts) {
+  const options = opts || {};
+  if (equipPushDebounceTimer !== null) {
+    clearTimeout(equipPushDebounceTimer);
+    equipPushDebounceTimer = null;
+  }
+  if (pendingEquipPushMap.size === 0) {
+    renderSyncPill();
+    return;
+  }
+
+  const batchEntries = Array.from(pendingEquipPushMap.entries());
+  pendingEquipPushMap.clear();
+
+  activePushCount++;
+  syncRuntimeState = 'syncing';
+  renderSyncPill();
+
+  try {
+    const res = await Storage.pushEquipmentStatusesToFirestore(batchEntries, {
+      keepalive: Boolean(options.keepalive)
+    });
+    syncRuntimeState = 'live';
+    syncErrorDetail = '';
+    if (res && res.settings) {
+      renderAll(res.settings);
+    }
+    if (!options.silentToast && !res.superseded) {
+      const msg =
+        batchEntries.length === 1
+          ? batchEntries[0][0] + ' → ' + batchEntries[0][1] + ' tersimpan ke server'
+          : batchEntries.length + ' perubahan unit tersimpan ke server';
+      showToast(msg, 'success');
+    }
+  } catch (err) {
+    const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    syncRuntimeState = isOffline ? 'offline' : 'error';
+    syncErrorDetail = err && err.message ? err.message : 'Gagal mengirim ke server.';
+    if (!options.silentToast) {
+      showToast(
+        'Status disimpan di perangkat (gagal kirim ke server: ' +
+        (err && err.message ? err.message : 'offline') + ').',
+        'warning'
+      );
+    }
+  } finally {
+    activePushCount = Math.max(0, activePushCount - 1);
+    renderSyncPill();
+  }
+}
+
+function scheduleEquipmentPush(entries) {
+  for (const [tagId, status] of entries) {
+    pendingEquipPushMap.set(tagId, status);
+  }
+  if (equipPushDebounceTimer !== null) {
+    clearTimeout(equipPushDebounceTimer);
+  }
+  syncRuntimeState = 'syncing';
+  renderSyncPill();
+  equipPushDebounceTimer = setTimeout(function () {
+    flushEquipmentPush();
+  }, EQUIP_PUSH_DEBOUNCE_MS);
 }
 
 async function addKeywordToGroup(groupKey, value) {
@@ -398,18 +581,29 @@ async function addKeywordToGroup(groupKey, value) {
   const updated = await Storage.saveSettings({ [field]: list });
   renderAll(updated);
 
+  activePushCount++;
+  syncRuntimeState = 'syncing';
+  renderSyncPill();
   try {
-    await Storage.pushKeywordsToFirestore({
+    const res = await Storage.pushKeywordsToFirestore({
       skipRunningKeywords: updated.skipRunningKeywords,
       skipStandbyKeywords: updated.skipStandbyKeywords
     });
+    syncRuntimeState = 'live';
+    syncErrorDetail = '';
+    if (res && res.settings) renderAll(res.settings);
     showToast('Kata kunci "' + clean + '" ditambahkan & tersimpan ke server.', 'success');
   } catch (err) {
+    syncRuntimeState = typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'error';
+    syncErrorDetail = err && err.message ? err.message : 'offline';
     showToast(
       'Kata kunci "' + clean + '" disimpan di perangkat (gagal terhubung ke server: ' +
       (err && err.message ? err.message : 'offline') + ').',
       'warning'
     );
+  } finally {
+    activePushCount = Math.max(0, activePushCount - 1);
+    renderSyncPill();
   }
 }
 
@@ -421,18 +615,29 @@ async function removeKeywordFromGroup(groupKey, value) {
   const updated = await Storage.saveSettings({ [field]: nextList });
   renderAll(updated);
 
+  activePushCount++;
+  syncRuntimeState = 'syncing';
+  renderSyncPill();
   try {
-    await Storage.pushKeywordsToFirestore({
+    const res = await Storage.pushKeywordsToFirestore({
       skipRunningKeywords: updated.skipRunningKeywords,
       skipStandbyKeywords: updated.skipStandbyKeywords
     });
+    syncRuntimeState = 'live';
+    syncErrorDetail = '';
+    if (res && res.settings) renderAll(res.settings);
     showToast('Kata kunci "' + value + '" dihapus & tersimpan ke server.', 'info');
   } catch (err) {
+    syncRuntimeState = typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'error';
+    syncErrorDetail = err && err.message ? err.message : 'offline';
     showToast(
       'Kata kunci "' + value + '" dihapus di perangkat (gagal terhubung ke server: ' +
       (err && err.message ? err.message : 'offline') + ').',
       'warning'
     );
+  } finally {
+    activePushCount = Math.max(0, activePushCount - 1);
+    renderSyncPill();
   }
 }
 
@@ -468,7 +673,38 @@ async function init() {
   selectedOpId = Storage.VALID_OPERATOR_IDS.includes(queryOp) ? queryOp : lastSyncedActiveOp;
   renderAll(initial);
 
-  silentAutoPullOnOptionsOpen();
+  runLiveAutoSync();
+  startAutoSyncPolling();
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'hidden') {
+      stopAutoSyncPolling();
+      return;
+    }
+    startAutoSyncPolling();
+    if (Date.now() - lastAutoSyncAttemptAt >= 5000) {
+      runLiveAutoSync();
+    }
+  });
+
+  window.addEventListener('online', function () {
+    runLiveAutoSync();
+  });
+
+  window.addEventListener('offline', function () {
+    syncRuntimeState = 'offline';
+    syncErrorDetail = 'Perangkat sedang offline.';
+    renderSyncPill();
+  });
+
+  const handleLifecycleCleanup = function () {
+    stopAutoSyncPolling();
+    if (pendingEquipPushMap.size > 0) {
+      flushEquipmentPush({ keepalive: true, silentToast: true });
+    }
+  };
+  window.addEventListener('pagehide', handleLifecycleCleanup);
+  window.addEventListener('unload', handleLifecycleCleanup);
 
   Storage.onChanged(function (updated) {
     if (updated && updated.activeOperator && updated.activeOperator !== lastSyncedActiveOp) {
@@ -552,14 +788,32 @@ async function init() {
       const currentMap = (currentSettings.operators && currentSettings.operators[selectedOpId]) || {};
       const stateA = currentMap[tagA] || 'RUNNING';
       const stateB = currentMap[tagB] || 'RUNNING';
+      if (stateA === stateB) {
+        showToast('Status ' + tagA + ' & ' + tagB + ' sudah sama (' + stateA + ').', 'info');
+        return;
+      }
+
+      let validA;
+      let validB;
+      try {
+        validA = Storage.validateEquipmentUpdate(tagA, stateB);
+        validB = Storage.validateEquipmentUpdate(tagB, stateA);
+      } catch (err) {
+        showToast(err && err.message ? err.message : 'Data unit tidak valid.', 'error');
+        return;
+      }
+
       const nextMap = {
         ...currentMap,
-        [tagA]: stateB,
-        [tagB]: stateA
+        [validA.tagId]: validA.status,
+        [validB.tagId]: validB.status
       };
       const updated = await Storage.saveOperatorMap(selectedOpId, nextMap);
       renderAll(updated);
-      showToast('Status ditukar: ' + tagA + ' (' + stateB + ') / ' + tagB + ' (' + stateA + ')', 'success');
+      scheduleEquipmentPush([
+        [validA.tagId, validA.status],
+        [validB.tagId, validB.status]
+      ]);
       return;
     }
 
@@ -568,10 +822,20 @@ async function init() {
     const tag = btn.getAttribute('data-tag');
     const nextState = btn.getAttribute('data-state');
     const currentMap = (currentSettings.operators && currentSettings.operators[selectedOpId]) || {};
-    const nextMap = { ...currentMap, [tag]: nextState };
+    if (currentMap[tag] === nextState) return;
+
+    let validated;
+    try {
+      validated = Storage.validateEquipmentUpdate(tag, nextState);
+    } catch (err) {
+      showToast(err && err.message ? err.message : 'Status unit tidak valid.', 'error');
+      return;
+    }
+
+    const nextMap = { ...currentMap, [validated.tagId]: validated.status };
     const updated = await Storage.saveOperatorMap(selectedOpId, nextMap);
     renderAll(updated);
-    showToast(tag + ' → ' + nextState, 'success');
+    scheduleEquipmentPush([[validated.tagId, validated.status]]);
   });
 }
 

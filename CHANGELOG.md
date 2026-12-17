@@ -2,6 +2,16 @@
 
 Semua perubahan penting pada **TPM Smart Checklist** dicatat dalam file ini.
 
+## [2.5.0] - 2026-12-17
+
+### Added
+- **Auto-Sync Otomatis & Polling Berkala 30 Detik (`storage.js`, `options.js`, `popup.js`)**: Sinkronisasi otomatis ke Firestore `urea1b-project-database` saat Popup/Options dibuka dan setiap `30 detik` ketika halaman aktif (`visibilityState !== 'hidden'`), lengkap dengan jeda otomatis saat tab tersembunyi, listener `online`/`offline`, proteksi single-flight anti-overlap (`activePullPromise`), serta epoch pelindung agar tarikan latar tidak menimpa mutasi lokal yang sedang berjalan.
+- **Pil Status `Live Sync` di Pojok Kiri Atas Options (`options.html`, `options.js`, `styles.css`, `icons.js`)**: Menambahkan pil status `Live Sync` berikon SVG (`radio`, `refresh-cw`, `wifi-off`, `alert-triangle`) tepat di sebelah pil versi dan pil `DEV` (`logo -> judul -> pil versi -> pil Dev Mode (saat aktif) -> pil Live Sync`) dengan `white-space: nowrap` dan tata letak flex agar switcher tema di kanan header tetap stabil.
+- **Update Status Peralatan Dua Arah ke `equipments/{tagId}` (`storage.js`, `options.js`)**: Menambahkan `validateEquipmentUpdate()`, `pushEquipmentStatusToFirestore()`, dan `pushEquipmentStatusesToFirestore()` untuk mengirim `PATCH` dengan `updateMask` ke `equipments/{tagId}` pada `urea1b-project-database` saat status unit diubah atau ditukar (`A ⇄ B`) di Dev Mode, lengkap dengan validasi `status` (`RUNNING | STANDBY | IGNORE`), `tagId.length <= 25`, serialisasi per tag, serta coalescing/anti-spam `280ms` + flush `keepalive` saat halaman ditutup.
+
+### Changed
+- Pembaruan versi ekstensi ke `v2.5.0` pada `manifest.json`, `popup.html`, `options.html`, `README.md`, dan `README.txt`.
+
 ## [2.4.2] - 2026-12-17
 
 ### Changed
