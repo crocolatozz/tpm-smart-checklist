@@ -10,7 +10,7 @@ Universal live-preview simulator bergaya browser Chrome native (**Universal Chro
     ├── AI_RULES.md            # Standar koding, CSP Manifest V3, dan aturan hemat token AI
     ├── CHANGELOG.md           # Catatan riwayat perubahan ekstensi
     ├── README.md              # Dokumentasi utama repository
-    └── tpm-smart-checklist/   # Folder inti ekstensi TPM Smart Checklist (v2.5.0, siap Load Unpacked ke Chrome)
+    └── tpm-smart-checklist/   # Folder inti ekstensi TPM Smart Checklist (v2.5.1, siap Load Unpacked ke Chrome)
 
 ## Fitur Utama Workbench (`index.html`)
 

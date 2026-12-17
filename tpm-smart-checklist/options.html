@@ -14,15 +14,8 @@
         <div class="options-title-meta">
           <div class="options-title-row">
             <h1 class="options-title">TPM Smart Checklist</h1>
-            <span id="options-version" class="badge-version">v2.5.0</span>
+            <span id="options-version" class="badge-version">v2.5.1</span>
             <span id="options-dev-badge" class="dev-badge is-hidden"></span>
-            <span
-              id="options-sync-pill"
-              class="live-sync-pill is-syncing"
-              role="status"
-              aria-live="polite"
-              title="Menyinkronkan status dari urea1b-project-database..."
-            >Menyinkronkan...</span>
           </div>
           <div class="options-subtitle">Manajemen Equipment Operator 1–3 &amp; Aturan Pengecualian</div>
         </div>
@@ -56,7 +49,16 @@
             Status equipment tiap operator dan tukar cepat status unit A ⇄ B.
           </p>
         </div>
-        <button id="open-rsc-btn" type="button" class="btn btn-sm btn-emerald-soft"></button>
+        <div class="card-head-right">
+          <button id="open-rsc-btn" type="button" class="btn btn-sm btn-emerald-soft"></button>
+          <span
+            id="options-sync-pill"
+            class="live-sync-pill is-syncing"
+            role="status"
+            aria-live="polite"
+            title="Menyinkronkan status dari urea1b-project-database..."
+          >Syncing...</span>
+        </div>
       </div>
 
       <div id="readonly-helper-banner" class="readonly-banner non-dev-only">

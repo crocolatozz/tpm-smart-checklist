@@ -29,7 +29,6 @@ const elCountStandby = document.getElementById('count-standby');
 const elCountIgnore = document.getElementById('count-ignore');
 const elToastContainer = document.getElementById('toast-container');
 
-const AUTO_SYNC_INTERVAL_MS = 30000;
 const AUTO_SYNC_TIMEOUT_MS = 6000;
 const EQUIP_PUSH_DEBOUNCE_MS = 280;
 
@@ -40,8 +39,6 @@ let activeFilter = 'ALL';
 let syncRuntimeState = 'syncing';
 let syncErrorDetail = '';
 let isAutoSyncInFlight = false;
-let autoSyncTimerId = null;
-let lastAutoSyncAttemptAt = 0;
 let activePushCount = 0;
 const pendingEquipPushMap = new Map();
 let equipPushDebounceTimer = null;
@@ -113,30 +110,30 @@ function renderSyncPill() {
 
   let mode = 'offline';
   let iconName = 'wifi-off';
-  let label = 'Sync Offline';
-  let tooltip = 'Offline — memakai data tersimpan di perangkat';
+  let label = 'Sync Gagal';
+  let tooltip = 'Jaringan offline — memakai data tersimpan di perangkat';
 
   if (isActivelySyncing && !isOfflineNet) {
     mode = 'syncing';
     iconName = 'refresh-cw';
-    label = 'Menyinkronkan...';
+    label = 'Syncing...';
     tooltip = 'Menyinkronkan data dengan ' + projectId + '...';
   } else if (isOfflineNet || syncRuntimeState === 'offline') {
     mode = 'offline';
     iconName = 'wifi-off';
-    label = 'Sync Offline';
+    label = 'Sync Gagal';
     tooltip = 'Jaringan offline — memakai data tersimpan';
   } else if (syncRuntimeState === 'error' || currentSettings.syncStatus === 'error') {
     mode = 'error';
     iconName = 'alert-triangle';
     label = 'Sync Gagal';
     tooltip = syncErrorDetail || currentSettings.syncMessage || ('Gagal terhubung ke ' + projectId);
-  } else if (syncRuntimeState === 'live' || currentSettings.syncStatus === 'synced') {
-    mode = 'live';
-    iconName = 'radio';
-    label = 'Live Sync';
+  } else if (syncRuntimeState === 'synced' || syncRuntimeState === 'live' || currentSettings.syncStatus === 'synced') {
+    mode = 'synced';
+    iconName = 'check-circle';
+    label = 'Synced';
     const timeText = formatSyncTimestamp(currentSettings.lastSyncAt);
-    tooltip = 'Auto-sync aktif (' + projectId + ')' + (timeText ? ' • Terakhir: ' + timeText : '');
+    tooltip = 'Tersinkron ke ' + projectId + (timeText ? ' • Terakhir: ' + timeText : '');
   }
 
   elSyncPill.className = 'live-sync-pill is-' + mode;
@@ -151,7 +148,7 @@ function renderSyncPill() {
 
 function renderStaticIcons() {
   hydrateIcons(document);
-  elDevBadge.replaceChildren(createSvgIcon('code', 11), document.createTextNode('DEV'));
+  elDevBadge.replaceChildren(createSvgIcon('code', 12), document.createTextNode('DEV'));
   renderSyncPill();
   elOpenRscBtn.replaceChildren(
     createSvgIcon('external-link', 14),
@@ -443,9 +440,8 @@ function renderAll(settings) {
   renderEquipmentList();
 }
 
-async function runLiveAutoSync() {
+async function runInitialAutoSync() {
   if (isAutoSyncInFlight) return;
-  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
 
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     syncRuntimeState = 'offline';
@@ -455,7 +451,6 @@ async function runLiveAutoSync() {
   }
 
   isAutoSyncInFlight = true;
-  lastAutoSyncAttemptAt = Date.now();
   syncRuntimeState = 'syncing';
   renderSyncPill();
 
@@ -469,7 +464,7 @@ async function runLiveAutoSync() {
       silent: true,
       signal: controller.signal
     });
-    syncRuntimeState = 'live';
+    syncRuntimeState = 'synced';
     syncErrorDetail = '';
     if (res && res.settings) {
       renderAll(res.settings);
@@ -483,23 +478,6 @@ async function runLiveAutoSync() {
     isAutoSyncInFlight = false;
     renderSyncPill();
   }
-}
-
-function stopAutoSyncPolling() {
-  if (autoSyncTimerId !== null) {
-    clearInterval(autoSyncTimerId);
-    autoSyncTimerId = null;
-  }
-}
-
-function startAutoSyncPolling() {
-  stopAutoSyncPolling();
-  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
-    return;
-  }
-  autoSyncTimerId = setInterval(function () {
-    runLiveAutoSync();
-  }, AUTO_SYNC_INTERVAL_MS);
 }
 
 async function flushEquipmentPush(opts) {
@@ -524,7 +502,7 @@ async function flushEquipmentPush(opts) {
     const res = await Storage.pushEquipmentStatusesToFirestore(batchEntries, {
       keepalive: Boolean(options.keepalive)
     });
-    syncRuntimeState = 'live';
+    syncRuntimeState = 'synced';
     syncErrorDetail = '';
     if (res && res.settings) {
       renderAll(res.settings);
@@ -589,7 +567,7 @@ async function addKeywordToGroup(groupKey, value) {
       skipRunningKeywords: updated.skipRunningKeywords,
       skipStandbyKeywords: updated.skipStandbyKeywords
     });
-    syncRuntimeState = 'live';
+    syncRuntimeState = 'synced';
     syncErrorDetail = '';
     if (res && res.settings) renderAll(res.settings);
     showToast('Kata kunci "' + clean + '" ditambahkan & tersimpan ke server.', 'success');
@@ -623,7 +601,7 @@ async function removeKeywordFromGroup(groupKey, value) {
       skipRunningKeywords: updated.skipRunningKeywords,
       skipStandbyKeywords: updated.skipStandbyKeywords
     });
-    syncRuntimeState = 'live';
+    syncRuntimeState = 'synced';
     syncErrorDetail = '';
     if (res && res.settings) renderAll(res.settings);
     showToast('Kata kunci "' + value + '" dihapus & tersimpan ke server.', 'info');
@@ -673,23 +651,7 @@ async function init() {
   selectedOpId = Storage.VALID_OPERATOR_IDS.includes(queryOp) ? queryOp : lastSyncedActiveOp;
   renderAll(initial);
 
-  runLiveAutoSync();
-  startAutoSyncPolling();
-
-  document.addEventListener('visibilitychange', function () {
-    if (document.visibilityState === 'hidden') {
-      stopAutoSyncPolling();
-      return;
-    }
-    startAutoSyncPolling();
-    if (Date.now() - lastAutoSyncAttemptAt >= 5000) {
-      runLiveAutoSync();
-    }
-  });
-
-  window.addEventListener('online', function () {
-    runLiveAutoSync();
-  });
+  runInitialAutoSync();
 
   window.addEventListener('offline', function () {
     syncRuntimeState = 'offline';
@@ -698,7 +660,6 @@ async function init() {
   });
 
   const handleLifecycleCleanup = function () {
-    stopAutoSyncPolling();
     if (pendingEquipPushMap.size > 0) {
       flushEquipmentPush({ keepalive: true, silentToast: true });
     }

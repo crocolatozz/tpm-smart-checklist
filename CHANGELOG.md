@@ -2,6 +2,13 @@
 
 Semua perubahan penting pada **TPM Smart Checklist** dicatat dalam file ini.
 
+## [2.5.1] - 2026-12-17
+
+### Changed
+- **Sinkronisasi On-Demand Hemat Kuota (`options.js`, `popup.js`)**: Menghapus seluruh interval polling berkala `30 detik` beserta listener `visibilitychange` dan `online` untuk polling ulang; sinkronisasi ke Firestore `urea1b-project-database` kini hanya berjalan pada 3 momen (saat Popup dibuka, saat awal Halaman Options dibuka, dan saat ada perubahan status peralatan maupun kata kunci pengecualian di Dev Mode), dengan tetap mempertahankan single-flight `activePullPromise`, proteksi `pendingTagWrites`, validasi `validateEquipmentUpdate()`, fallback HTTP `404` `config/tpm_settings`, dan coalescing `280ms` + flush `keepalive`.
+- **Revisi Layout Header & Pil Status Sync (`options.html`, `options.js`, `styles.css`)**: Memperbesar ukuran pil `#options-dev-badge` (`11px`, `padding: 2px 7px`, ikon `12px`) agar proporsional sejajar dengan pil versi `#options-version`, serta memindahkan pil status sync keluar dari header atas ke tepat di bawah tombol `Buka Running Status` (`.card-head-right`, rata kanan sejajar presisi dengan jarak `7px`) dan memperbarui label status menjadi `Synced`, `Syncing...`, dan `Sync Gagal`.
+- Pembaruan versi ekstensi ke `v2.5.1` pada `manifest.json`, `popup.html`, `options.html`, `README.md`, dan `README.txt`.
+
 ## [2.5.0] - 2026-12-17
 
 ### Added

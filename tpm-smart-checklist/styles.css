@@ -706,6 +706,13 @@ body.is-options {
   white-space: nowrap;
 }
 
+.options-title-row .dev-badge {
+  padding: 2px 7px;
+  font-size: 11px;
+  line-height: 1.45;
+  gap: 4px;
+}
+
 .live-sync-pill {
   display: inline-flex;
   align-items: center;
@@ -724,6 +731,7 @@ body.is-options {
   transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 
+.live-sync-pill.is-synced,
 .live-sync-pill.is-live {
   background-color: var(--green-soft);
   border-color: rgba(16, 185, 129, 0.4);
@@ -821,10 +829,19 @@ body.is-options {
 
 .card-head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
+}
+
+.card-head-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 7px;
+  flex-shrink: 0;
+  margin-left: auto;
 }
 
 .card-title {

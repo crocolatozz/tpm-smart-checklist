@@ -45,15 +45,12 @@ let pageContext = {
   activeDateFormatted: '-',
   activeDateISO: ''
 };
-const AUTO_SYNC_INTERVAL_MS = 30000;
 let isBusy = false;
 let isExecutingOnPage = false;
 let isLaunchingExecute = false;
 let executionPollTimer = null;
 let lastExecuteVisualState = null;
 let isPopupAutoSyncInFlight = false;
-let popupSyncTimerId = null;
-let lastPopupSyncAttemptAt = 0;
 
 function renderHeaderIcons(theme) {
   hydrateIcons(document);
@@ -307,11 +304,9 @@ function sendTabMessage(tabId, message) {
 
 async function silentAutoPullOnPopupOpen() {
   if (isPopupAutoSyncInFlight) return;
-  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
 
   isPopupAutoSyncInFlight = true;
-  lastPopupSyncAttemptAt = Date.now();
   const controller = new AbortController();
   const timeoutId = setTimeout(function () {
     controller.abort();
@@ -331,23 +326,6 @@ async function silentAutoPullOnPopupOpen() {
     clearTimeout(timeoutId);
     isPopupAutoSyncInFlight = false;
   }
-}
-
-function stopPopupSyncPolling() {
-  if (popupSyncTimerId !== null) {
-    clearInterval(popupSyncTimerId);
-    popupSyncTimerId = null;
-  }
-}
-
-function startPopupSyncPolling() {
-  stopPopupSyncPolling();
-  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
-    return;
-  }
-  popupSyncTimerId = setInterval(function () {
-    silentAutoPullOnPopupOpen();
-  }, AUTO_SYNC_INTERVAL_MS);
 }
 
 async function detectAndSyncPageContext() {
@@ -562,12 +540,8 @@ async function init() {
     }
   }
 
-  const cleanupPopupTimers = function () {
-    stopExecutionPoll();
-    stopPopupSyncPolling();
-  };
-  window.addEventListener('pagehide', cleanupPopupTimers);
-  window.addEventListener('unload', cleanupPopupTimers);
+  window.addEventListener('pagehide', stopExecutionPoll);
+  window.addEventListener('unload', stopExecutionPoll);
 
   if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage) {
     chrome.runtime.onMessage.addListener(function (message) {
@@ -612,18 +586,6 @@ async function init() {
     detectAndSyncPageContext(),
     silentAutoPullOnPopupOpen()
   ]);
-  startPopupSyncPolling();
-
-  document.addEventListener('visibilitychange', function () {
-    if (document.visibilityState === 'hidden') {
-      stopPopupSyncPolling();
-      return;
-    }
-    startPopupSyncPolling();
-    if (Date.now() - lastPopupSyncAttemptAt >= 5000) {
-      silentAutoPullOnPopupOpen();
-    }
-  });
 
   Storage.onChanged(function (updated) {
     renderSettings(updated, false);

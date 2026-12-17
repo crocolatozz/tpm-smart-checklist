@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "TPM Smart Checklist",
-  "version": "2.5.0",
+  "version": "2.5.1",
   "description": "Otomasi pengisian checklist web TPM Operator 1–3 dengan sinkronisasi data terpusat, deteksi web & tanggal otomatis, serta mode pengembang.",
   "icons": {
     "16": "icons/icon16.png",
