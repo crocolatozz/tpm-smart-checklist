@@ -1,10 +1,10 @@
-TPM Smart Checklist v2.4.1
+TPM Smart Checklist v2.4.2
 ==========================
 
-Ekstensi Chrome untuk otomasi pengisian checklist web TPM pada Operator 1, Operator 2, dan Operator 3 dengan sinkronisasi data terpusat (`urea1b-running-status`), deteksi web otomatis, dan tampilan ringkas bertema Carbon Dark / Light Emerald.
+Ekstensi Chrome untuk otomasi pengisian checklist web TPM pada Operator 1, Operator 2, dan Operator 3 dengan sinkronisasi data terpusat (`urea1b-project-database`), deteksi web otomatis, dan tampilan ringkas bertema Carbon Dark / Light Emerald.
 
 Fitur Utama:
-- Konfigurasi Terpusat Terkunci: Pengaturan server (`urea1b-running-status`), penarikan data otomatis saat dibuka, deteksi shift otomatis, tampilan seluruh baris, dan jeda klik (`150ms`) dikelola otomatis di belakang layar tanpa form konfigurasi teknis.
+- Konfigurasi Terpusat Terkunci: Pengaturan server (`urea1b-project-database`), penarikan data otomatis saat dibuka, deteksi shift otomatis, tampilan seluruh baris, dan jeda klik (`150ms`) dikelola otomatis di belakang layar tanpa form konfigurasi teknis.
 - Sinkronisasi Data Terpusat & Pengaman Kata Kunci: Otomatis menarik status unit (`RUNNING`, `STANDBY`, `IGNORE`) dan kata kunci pengecualian saat Popup/Options dibuka, serta menyimpan perubahan Kata Kunci Pengecualian secara aman saat Dev Mode aktif.
 - State Eksekusi Sinkron & Anti Double-Click (`v2.4.1`): Saat pengisian checklist berjalan di layar web, tombol Execute terkunci (abu-abu jelas di Dark Mode & Light Mode) dengan ikon spinner berputar serta teks `Executing...` yang halus tanpa lompatan lebar, dan tetap sinkron meski Popup ditutup lalu dibuka kembali.
 - Bahasa Ramah Operator: Seluruh label dan pesan status (seperti `Lewati Kata Kunci Tugas saat RUNNING`, `Lewati Kata Kunci Tugas saat STANDBY`, dan pesan kendala) memakai bahasa Indonesia yang mudah dipahami operator sambil tetap mempertahankan istilah `Execute`, `Executing...`, `RUNNING`, `STOP`, `STANDBY`, `IGNORE`, dan `ALL`.

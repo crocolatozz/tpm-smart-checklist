@@ -2,6 +2,12 @@
 
 Semua perubahan penting pada **TPM Smart Checklist** dicatat dalam file ini.
 
+## [2.4.2] - 2026-12-17
+
+### Changed
+- **Migrasi Target Project Cloud Firestore (`storage.js`, `README.txt`)**: Memindahkan target `DEFAULT_FIRESTORE_PROJECT_ID` dan `LOCKED_CONFIG.projectId` dari `urea1b-running-status` ke `urea1b-project-database` melalui Firestore REST API v1 (`equipments` dan `config/tpm_settings`), dengan tetap mempertahankan fallback aman saat dokumen `config/tpm_settings` belum ada (`HTTP 404` -> default lokal `['Putar poros']` & `['Kelainan suara']`) serta struktur payload `PATCH` `pushKeywordsToFirestore()` pada `config/tpm_settings` (`skipKeywords`, array `skipRunningKeywords` & `skipStandbyKeywords`, `updatedAt`).
+- Pembaruan versi ekstensi ke `v2.4.2` pada `manifest.json`, `popup.html`, `options.html`, `README.md`, dan `README.txt`.
+
 ## [2.4.1] - 2026-12-13
 
 ### Changed
