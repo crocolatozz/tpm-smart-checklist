@@ -109,6 +109,7 @@ export function createDefaultSettings() {
     firestoreProjectId: LOCKED_CONFIG.projectId,
     autoPullOnOpen: LOCKED_CONFIG.autoPullOnOpen,
     lastSyncAt: '',
+    lastPullAt: '',
     syncStatus: 'offline',
     syncMessage: '',
     operators: buildAllDefaultOperators()
@@ -196,6 +197,7 @@ export function normalizeState(raw) {
     firestoreProjectId: LOCKED_CONFIG.projectId,
     autoPullOnOpen: LOCKED_CONFIG.autoPullOnOpen,
     lastSyncAt: resolvedLastSyncAt,
+    lastPullAt: typeof src.lastPullAt === 'string' ? src.lastPullAt.trim() : '',
     syncStatus: resolvedSyncStatus,
     syncMessage: typeof src.syncMessage === 'string' ? src.syncMessage.trim() : '',
     operators: operators
@@ -470,6 +472,8 @@ export async function pullFromFirestore(options) {
       skipRunningKeywords: nextSkipRunning,
       skipStandbyKeywords: nextSkipStandby,
       lastSyncAt: syncedAt,
+      // Only a pull that returned units proves local statuses came from the server.
+      lastPullAt: equipmentUpdated ? syncedAt : latest.lastPullAt,
       syncStatus: 'synced',
       syncMessage: equipmentUpdated
         ? 'Data berhasil diperbarui (' + remoteStatusByTag.size + ' unit)'
@@ -798,6 +802,16 @@ export function detectActiveShiftByHour(dateObj) {
   return 'night_shift';
 }
 
+const MONTH_LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+
+export function formatDateTime(iso) {
+  const d = new Date(iso || '');
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  return d.getDate() + ' ' + MONTH_LABELS[d.getMonth()] + ' ' + d.getFullYear() +
+    ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+}
+
 export function applyTheme(theme) {
   const isDark = theme === 'dark';
   document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
@@ -829,5 +843,6 @@ export const TPMStorage = {
   countEquipmentStates,
   matchesUrlPattern,
   detectActiveShiftByHour,
+  formatDateTime,
   applyTheme
 };

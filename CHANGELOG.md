@@ -2,6 +2,22 @@
 
 Semua perubahan penting pada **TPM Smart Checklist** dicatat dalam file ini.
 
+## [2.6.0] - 2026-12-26
+
+### Added
+- **Kunci Execute Sebelum Sync Pertama (`storage.js`, `popup.js`)**: Menambahkan `lastPullAt`, yang hanya terisi jika server mengembalikan data unit. Selama kosong, Execute terkunci agar status bawaan (semua `RUNNING`) tidak dipakai mengisi checklist.
+- **Waktu Data Unit (`popup.html`, `popup.js`, `content.js`)**: Popup dan jendela konfirmasi menampilkan kapan data diambil, dengan peringatan jika pengambilan terbaru gagal.
+- **Laporan Baris Gagal & Unit Belum Terdaftar (`content.js`)**: Hasil akhir dihitung dari status yang benar-benar tampil di web TPM, bukan jumlah klik.
+- **Automated Test (`tests/`)**: `npm test` untuk aturan Executed / Not Executed dan seluruh perbaikan rilis ini.
+
+### Fixed
+- Jendela progres tidak lagi macet saat terjadi error; pesan error tampil dan dapat ditutup.
+- Tombol Popup langsung merespons saat sync berjalan. Execute yang ditekan saat sync menunggu data terbaru lebih dulu.
+- Checkbox dicari ulang jika tabel web TPM digambar ulang di tengah proses.
+
+### Unchanged
+- Aturan Executed / Not Executed dan sync on-demand (tanpa polling) tidak berubah.
+
 ## [2.5.1] - 2026-12-17
 
 ### Changed

@@ -9,6 +9,7 @@ const elOptionsBtn = document.getElementById('open-options-btn');
 const elContextCard = document.getElementById('context-card');
 const elCtxPageBadge = document.getElementById('ctx-page-badge');
 const elCtxDateVal = document.getElementById('ctx-date-val');
+const elCtxSyncVal = document.getElementById('ctx-sync-val');
 const elGuardHint = document.getElementById('execute-guard-hint');
 
 const elPresetCounts = document.getElementById('preset-counts');
@@ -50,7 +51,12 @@ let isExecutingOnPage = false;
 let isLaunchingExecute = false;
 let executionPollTimer = null;
 let lastExecuteVisualState = null;
-let isPopupAutoSyncInFlight = false;
+let autoPullPromise = null;
+let lastPullFailed = false;
+
+const PULL_TIMEOUT_MS = 2500;
+// A device without any server data cannot Execute yet, so give slow networks longer.
+const FIRST_PULL_TIMEOUT_MS = 10000;
 
 function renderHeaderIcons(theme) {
   hydrateIcons(document);
@@ -136,7 +142,9 @@ function syncExecutionPoll() {
 
 function updateExecuteAvailability() {
   const isDev = Boolean(currentSettings.devMode);
-  const blockedByGuard = !isDev && !pageContext.isValidPage;
+  const neverPulled = !currentSettings.lastPullAt;
+  const blockedByPage = !isDev && !pageContext.isValidPage;
+  const blockedByGuard = neverPulled || blockedByPage;
   const showExecuting = isExecutingOnPage || isLaunchingExecute;
 
   elExecuteBtn.disabled = isBusy || showExecuting || blockedByGuard;
@@ -145,11 +153,31 @@ function updateExecuteAvailability() {
   renderExecuteButton(showExecuting);
   syncExecutionPoll();
   elGuardHint.classList.toggle('is-hidden', !blockedByGuard);
+  if (blockedByPage) {
+    elGuardHint.textContent = 'Buka web checklist TPM Op. 1, 2, atau 3 dulu.';
+  } else if (neverPulled) {
+    elGuardHint.textContent = autoPullPromise
+      ? 'Mengambil data unit dari server...'
+      : 'Belum ada data. Cek internet, buka ulang popup.';
+  }
+  renderSyncInfo();
+}
+
+function renderSyncInfo() {
+  const pulledAt = Storage.formatDateTime(currentSettings.lastPullAt);
+  let text = pulledAt || 'Belum pernah sync';
+  if (autoPullPromise) {
+    text = 'Memperbarui...';
+  } else if (lastPullFailed && pulledAt) {
+    text = 'Gagal sync, data ' + pulledAt;
+  }
+  elCtxSyncVal.textContent = text;
+  elCtxSyncVal.classList.toggle('is-warn', !autoPullPromise && (lastPullFailed || !pulledAt));
 }
 
 function renderStatusSummary() {
   const hasDetectedOp = Boolean(pageContext && pageContext.isValidPage && pageContext.operatorKey);
-  if (!hasDetectedOp) {
+  if (!hasDetectedOp || !currentSettings.lastPullAt) {
     elPresetCounts.classList.add('is-muted');
     elRunningChip.textContent = '0 RUNNING';
     elStandbyChip.textContent = '0 STANDBY';
@@ -302,29 +330,41 @@ function sendTabMessage(tabId, message) {
   });
 }
 
-async function silentAutoPullOnPopupOpen() {
-  if (isPopupAutoSyncInFlight) return;
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+function startAutoPullOnPopupOpen() {
+  if (autoPullPromise) return autoPullPromise;
+  autoPullPromise = silentAutoPull().finally(function () {
+    autoPullPromise = null;
+    updateExecuteAvailability();
+  });
+  updateExecuteAvailability();
+  return autoPullPromise;
+}
 
-  isPopupAutoSyncInFlight = true;
+async function silentAutoPull() {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    lastPullFailed = true;
+    return;
+  }
+
   const controller = new AbortController();
   const timeoutId = setTimeout(function () {
     controller.abort();
-  }, 2500);
+  }, currentSettings.lastPullAt ? PULL_TIMEOUT_MS : FIRST_PULL_TIMEOUT_MS);
 
   try {
     const res = await Storage.pullFromFirestore({
       signal: controller.signal,
       silent: true
     });
+    lastPullFailed = !(res && res.equipmentUpdated);
     if (res && res.settings) {
       renderSettings(res.settings, false);
     }
   } catch (err) {
-    // Silent fallback to local chrome.storage.local cache without blocking UI
+    // Keep the local cache; renderSyncInfo() shows that it is not fresh
+    lastPullFailed = true;
   } finally {
     clearTimeout(timeoutId);
-    isPopupAutoSyncInFlight = false;
   }
 }
 
@@ -455,8 +495,16 @@ async function triggerExecuteWorkflow() {
   setBusy(true);
 
   try {
+    // Never Execute with statuses older than the pull already in flight.
+    if (autoPullPromise) await autoPullPromise;
     const settings = await Storage.getSettings();
     renderSettings(settings, false);
+
+    if (!settings.lastPullAt) {
+      isLaunchingExecute = false;
+      setBusy(false);
+      return;
+    }
 
     const tab = await queryActiveTab();
     const tabUrl = tab.url || '';
@@ -493,6 +541,8 @@ async function triggerExecuteWorkflow() {
           skipStandbyKeywords: settings.skipStandbyKeywords,
           clickDelayMs: Storage.LOCKED_CONFIG.clickDelayMs,
           theme: settings.theme,
+          dataSyncedLabel: Storage.formatDateTime(settings.lastPullAt),
+          dataStale: lastPullFailed,
           devMode: Boolean(settings.devMode)
         }
       },
@@ -571,8 +621,9 @@ async function init() {
           setFeedback(
             'Selesai (' + message.payload.operatorLabel + '): ' +
             (message.payload.setToExecuted || 0) + ' Executed, ' +
-            (message.payload.setToNotExecuted || 0) + ' Not Executed.',
-            'success'
+            (message.payload.setToNotExecuted || 0) + ' Not Executed' +
+            (message.payload.failedCount ? ', ' + message.payload.failedCount + ' gagal' : '') + '.',
+            message.payload.failedCount ? 'error' : 'success'
           );
         }
       }
@@ -581,11 +632,6 @@ async function init() {
 
   const initial = await Storage.getSettings();
   renderSettings(initial, true);
-
-  await Promise.all([
-    detectAndSyncPageContext(),
-    silentAutoPullOnPopupOpen()
-  ]);
 
   Storage.onChanged(function (updated) {
     renderSettings(updated, false);
@@ -633,6 +679,12 @@ async function init() {
   elExecuteBtn.addEventListener('click', function () {
     triggerExecuteWorkflow();
   });
+
+  // Started last so every control responds while the network is slow.
+  await Promise.all([
+    detectAndSyncPageContext(),
+    startAutoPullOnPopupOpen()
+  ]);
 }
 
 init();

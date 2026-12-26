@@ -580,25 +580,83 @@
     });
   }
 
-  async function transitionCheckbox(row, checkbox, currentState, targetState) {
-    const clicksNeeded = calculateClicksNeeded(currentState, targetState);
-    if (clicksNeeded === 0) return false;
+  // The web may re-render the table mid-run, so look the checkbox up again by id.
+  function resolveLiveTarget(item) {
+    if (item.checkbox.isConnected) {
+      return { row: item.row, checkbox: item.checkbox };
+    }
+    const checkbox = document.getElementById(item.checkbox.id);
+    if (!checkbox) return null;
+    return { row: checkbox.closest('tr') || item.row, checkbox: checkbox };
+  }
 
-    checkbox.click();
+  function getLiveState(item) {
+    const live = resolveLiveTarget(item);
+    return live ? getCheckboxState(live.row, live.checkbox) : null;
+  }
+
+  function clickLive(item) {
+    const live = resolveLiveTarget(item);
+    if (live && !live.checkbox.disabled) live.checkbox.click();
+  }
+
+  async function transitionCheckbox(item) {
+    const startState = getLiveState(item);
+    if (startState === null) return;
+    const clicksNeeded = calculateClicksNeeded(startState, item.targetState);
+    if (clicksNeeded === 0) return;
+
+    clickLive(item);
 
     if (clicksNeeded === 2) {
       await sleep(100);
-      let midState = getCheckboxState(row, checkbox);
-      if (midState === currentState) {
+      let midState = getLiveState(item);
+      if (midState === startState) {
         await sleep(60);
-        midState = getCheckboxState(row, checkbox);
+        midState = getLiveState(item);
       }
-      if (midState !== targetState) {
-        checkbox.click();
+      if (midState !== item.targetState) {
+        clickLive(item);
       }
     }
+  }
 
-    return true;
+  async function findFailedActions(plannedActions, maxWaitMs) {
+    const deadline = Date.now() + maxWaitMs;
+    const stillWrong = (item) => getLiveState(item) !== item.targetState;
+    let failed = plannedActions.filter(stillWrong);
+    while (failed.length > 0 && Date.now() < deadline) {
+      await sleep(100);
+      failed = plannedActions.filter(stillWrong);
+    }
+    return failed;
+  }
+
+  // Unset rows whose tag is missing from the equipment list: never filled automatically.
+  function scanUnknownUnits(equipmentMap, scheduleFilter) {
+    const tags = new Set();
+    let rowCount = 0;
+    let firstRow = null;
+    for (const row of document.querySelectorAll('tr[data-task-id]')) {
+      if (!isRowVisible(row)) continue;
+      const firstCell = row.querySelector('td:nth-child(1)');
+      const tag = extractEquipmentTag(firstCell);
+      if (tag && Object.prototype.hasOwnProperty.call(equipmentMap, tag)) continue;
+      if (!matchesRemainingAuditScope(row.getAttribute('data-task-id') || '', extractBadgeText(firstCell), scheduleFilter)) {
+        continue;
+      }
+      const checkbox = row.querySelector('input[type="checkbox"][id^="is_executed_"]');
+      if (!checkbox || checkbox.disabled || getCheckboxState(row, checkbox) !== 'UNSET') continue;
+      tags.add(tag || '(tanpa tag)');
+      rowCount++;
+      if (!firstRow) firstRow = row;
+    }
+    return { tags: Array.from(tags), rowCount: rowCount, firstRow: firstRow };
+  }
+
+  function summarizeTags(tags) {
+    const shown = tags.slice(0, 5).join(', ');
+    return tags.length > 5 ? shown + ', +' + (tags.length - 5) + ' unit lain' : shown;
   }
 
   function scanRemainingActiveUnset(equipmentMap, auditOpts) {
@@ -606,13 +664,14 @@
     const scheduleFilter = resolveValidShiftFilter(opts.scheduleFilter);
     const runningExclusions = Array.isArray(opts.runningExclusions) ? opts.runningExclusions : [];
     const standbyExclusions = Array.isArray(opts.standbyExclusions) ? opts.standbyExclusions : [];
+    const excludeRows = opts.excludeRows instanceof Set ? opts.excludeRows : new Set();
 
     const rows = Array.from(document.querySelectorAll('tr[data-task-id]'));
     let remainingCount = 0;
     let firstUnsetRow = null;
 
     for (const row of rows) {
-      if (!isRowVisible(row)) continue;
+      if (excludeRows.has(row) || !isRowVisible(row)) continue;
       const taskId = row.getAttribute('data-task-id') || '';
       const firstCell = row.querySelector('td:nth-child(1)');
       const tag = extractEquipmentTag(firstCell);
@@ -748,6 +807,9 @@
 
       let remainingUnset = 0;
       let firstRemainingUnsetRow = null;
+      let failedTags = [];
+      let failedCount = 0;
+      let firstFailedRow = null;
 
       if (dryRun) {
         for (const item of plannedActions) {
@@ -792,11 +854,10 @@
 
         for (let i = 0; i < totalToProcess; i++) {
           const item = plannedActions[i];
-          await transitionCheckbox(item.row, item.checkbox, item.currentState, item.targetState);
-          if (item.targetState === 'EXECUTED') {
-            setToExecuted++;
-          } else {
-            setToNotExecuted++;
+          try {
+            await transitionCheckbox(item);
+          } catch (err) {
+            // Counted as failed by the verification below; keep filling other rows.
           }
 
           if (delayMs > 0) {
@@ -819,17 +880,39 @@
           }
         }
 
+        // Count what the web actually shows, not how many clicks were sent.
+        const failedActions = await findFailedActions(plannedActions, 1500);
+        const failedSet = new Set(failedActions);
+        for (const item of plannedActions) {
+          if (failedSet.has(item)) continue;
+          if (item.targetState === 'EXECUTED') {
+            setToExecuted++;
+          } else {
+            setToNotExecuted++;
+          }
+        }
+        const failedRows = failedActions.map(function (item) {
+          const live = resolveLiveTarget(item);
+          return live ? live.row : null;
+        }).filter(Boolean);
+        failedCount = failedActions.length;
+        failedTags = Array.from(new Set(failedActions.map((item) => item.tag)));
+        firstFailedRow = failedRows[0] || null;
+
         const remainingInfo = scanRemainingActiveUnset(equipmentMap, {
+          excludeRows: new Set(failedRows),
           scheduleFilter: scheduleFilter,
           runningExclusions: runningExclusions,
           standbyExclusions: standbyExclusions
         });
         remainingUnset = remainingInfo.remainingCount;
         firstRemainingUnsetRow = remainingInfo.firstUnsetRow;
-        if (autoJumpOnFinish && firstRemainingUnsetRow) {
-          applyJumpPulse(firstRemainingUnsetRow);
+        if (autoJumpOnFinish && (firstFailedRow || firstRemainingUnsetRow)) {
+          applyJumpPulse(firstFailedRow || firstRemainingUnsetRow);
         }
       }
+
+      const unknownInfo = scanUnknownUnits(equipmentMap, scheduleFilter);
 
       return {
         ok: true,
@@ -844,7 +927,13 @@
         untouchedCount: untouchedCount,
         ignoredRowCount: ignoredRowCount,
         remainingUnset: remainingUnset,
-        firstRemainingUnsetRow: firstRemainingUnsetRow
+        firstRemainingUnsetRow: firstRemainingUnsetRow,
+        failedCount: failedCount,
+        failedTags: failedTags,
+        firstFailedRow: firstFailedRow,
+        unknownCount: unknownInfo.rowCount,
+        unknownTags: unknownInfo.tags,
+        firstUnknownRow: unknownInfo.firstRow
       };
     } finally {
       window.__SCR_IS_RUNNING__ = false;
@@ -1360,6 +1449,23 @@
     }
 
     function renderWarningNoRows() {
+      renderWarning(
+        'Tidak ditemukan tag checklist',
+        'Tidak ditemukan tag checklist (0 baris) pada halaman web TPM ini.',
+        'Pastikan halaman daftar checklist web TPM sudah terbuka dan menampilkan baris equipment sebelum menjalankan Smart Checklist.'
+      );
+    }
+
+    function renderFailure(err) {
+      if (activeModalState !== state) return;
+      renderWarning(
+        'Smart Checklist terhenti',
+        (err && err.message) || String(err || 'Terjadi kesalahan.'),
+        'Sebagian baris mungkin sudah terisi. Periksa tabel, lalu muat ulang halaman sebelum mencoba lagi.'
+      );
+    }
+
+    function renderWarning(titleText, subText, noteText) {
       state.stage = 'warning';
       notifyExecutionStateChanged();
       modal.replaceChildren();
@@ -1372,10 +1478,10 @@
       const titleWrap = document.createElement('div');
       const title = document.createElement('h2');
       title.className = 'tpm-title';
-      title.textContent = 'Tidak ditemukan tag checklist';
+      title.textContent = titleText;
       const sub = document.createElement('p');
       sub.className = 'tpm-sub';
-      sub.textContent = 'Tidak ditemukan tag checklist (0 baris) pada halaman web TPM ini.';
+      sub.textContent = subText;
       titleWrap.appendChild(title);
       titleWrap.appendChild(sub);
       header.appendChild(iconBox);
@@ -1383,7 +1489,7 @@
 
       const note = document.createElement('p');
       note.className = 'tpm-remain-note';
-      note.textContent = 'Pastikan halaman daftar checklist web TPM sudah terbuka dan menampilkan baris equipment sebelum menjalankan Smart Checklist.';
+      note.textContent = noteText;
 
       const actions = document.createElement('div');
       actions.className = 'tpm-actions';
@@ -1411,17 +1517,21 @@
       const unitCounts = countConfiguredUnits(payload.equipmentMap);
       const remainingCount = Number(result.remainingUnset) || 0;
       const ignoredRows = Number(result.ignoredRowCount) || 0;
-      const firstUnsetRow = result.firstRemainingUnsetRow || null;
+      const failedCount = Number(result.failedCount) || 0;
+      const unknownCount = Number(result.unknownCount) || 0;
+      const attentionCount = failedCount + remainingCount + unknownCount;
+      const firstAttentionRow =
+        result.firstFailedRow || result.firstRemainingUnsetRow || result.firstUnknownRow || null;
 
       const header = document.createElement('div');
       header.className = 'tpm-header';
       const iconBox = document.createElement('div');
-      iconBox.className = 'tpm-icon-badge is-success';
-      iconBox.appendChild(createShadowSvg('check-circle', 20));
+      iconBox.className = 'tpm-icon-badge ' + (failedCount > 0 ? 'is-warn' : 'is-success');
+      iconBox.appendChild(createShadowSvg(failedCount > 0 ? 'alert-triangle' : 'check-circle', 20));
       const titleWrap = document.createElement('div');
       const title = document.createElement('h2');
       title.className = 'tpm-title';
-      title.textContent = 'Smart Checklist Selesai';
+      title.textContent = failedCount > 0 ? 'Selesai, ada baris yang gagal' : 'Smart Checklist Selesai';
       const validShift = resolveValidShiftFilter(payload.scheduleFilter);
       const resolvedShiftLabel = SHIFT_LABELS[validShift] || payload.scheduleLabel || 'Morning Shift';
       const sub = document.createElement('p');
@@ -1486,7 +1596,7 @@
       const actions = document.createElement('div');
       actions.className = 'tpm-actions';
 
-      if (remainingCount === 0) {
+      if (attentionCount === 0) {
         remainNote.textContent =
           'Seluruh task aktif (RUNNING / STANDBY) pada shift terpilih & tugas berkala sudah terisi.' + ignoreSuffix;
         const doneBtn = document.createElement('button');
@@ -1502,8 +1612,18 @@
         modal.appendChild(remainNote);
         modal.appendChild(actions);
       } else {
-        remainNote.textContent =
-          'Masih terdapat ' + remainingCount + ' baris aktif (RUNNING / STANDBY) pada shift terpilih & tugas berkala yang berstatus Unset.';
+        const notes = [];
+        if (failedCount > 0) {
+          notes.push(failedCount + ' baris gagal diubah, isi manual: ' + summarizeTags(result.failedTags || []) + '.');
+        }
+        if (remainingCount > 0) {
+          notes.push('Masih terdapat ' + remainingCount + ' baris aktif (RUNNING / STANDBY) pada shift terpilih & tugas berkala yang berstatus Unset.');
+        }
+        if (unknownCount > 0) {
+          notes.push(unknownCount + ' baris Unset dari unit di luar daftar ' + resolvedOperatorLabel + ': ' + summarizeTags(result.unknownTags || []) + '.');
+        }
+        remainNote.textContent = notes.join('\n') + ignoreSuffix;
+        remainNote.style.whiteSpace = 'pre-line';
 
         const closeBtn = document.createElement('button');
         closeBtn.type = 'button';
@@ -1513,15 +1633,15 @@
 
         function jumpToFirstRemaining() {
           closeActiveModal();
-          if (firstUnsetRow) {
-            applyJumpPulse(firstUnsetRow);
+          if (firstAttentionRow) {
+            applyJumpPulse(firstAttentionRow);
           }
         }
 
         const jumpBtn = document.createElement('button');
         jumpBtn.type = 'button';
         jumpBtn.className = 'tpm-btn tpm-btn-primary';
-        jumpBtn.appendChild(document.createTextNode('Loncat ke Sisa (' + remainingCount + ')'));
+        jumpBtn.appendChild(document.createTextNode('Loncat ke Sisa (' + attentionCount + ')'));
         jumpBtn.appendChild(createShadowSvg('arrow-right', 15));
         jumpBtn.addEventListener('click', jumpToFirstRemaining);
 
@@ -1537,6 +1657,14 @@
     }
 
     async function startStage2Execution() {
+      try {
+        await runStage2Execution();
+      } catch (err) {
+        renderFailure(err);
+      }
+    }
+
+    async function runStage2Execution() {
       state.stage = 'progress';
       notifyExecutionStateChanged();
       modal.replaceChildren();
@@ -1599,7 +1727,7 @@
       );
 
       if (!result || !result.ok) {
-        closeActiveModal();
+        renderFailure(new Error((result && result.error) || 'Checklist tidak dapat dijalankan.'));
         return;
       }
 
@@ -1622,7 +1750,9 @@
           alreadySet: result.alreadySet,
           untouchedCount: result.untouchedCount,
           ignoredRowCount: result.ignoredRowCount,
-          remainingUnset: result.remainingUnset
+          remainingUnset: result.remainingUnset,
+          failedCount: result.failedCount,
+          unknownCount: result.unknownCount
         }
       });
 
@@ -1661,7 +1791,8 @@
         {
           k: 'Status Unit',
           v: unitCounts.running + ' RUNNING • ' + unitCounts.standby + ' STANDBY • ' + unitCounts.ignore + ' IGNORE'
-        }
+        },
+        { k: 'Data Diambil', v: payload.dataSyncedLabel || '-' }
       ];
 
       for (const item of rowsData) {
@@ -1698,6 +1829,16 @@
 
       modal.appendChild(header);
       modal.appendChild(grid);
+      if (payload.dataStale) {
+        const staleBanner = document.createElement('div');
+        staleBanner.className = 'tpm-banner';
+        staleBanner.appendChild(createShadowSvg('alert-triangle', 16));
+        const staleText = document.createElement('span');
+        staleText.textContent =
+          'Gagal mengambil data terbaru. Pastikan status unit di atas masih sesuai kondisi lapangan.';
+        staleBanner.appendChild(staleText);
+        modal.appendChild(staleBanner);
+      }
       modal.appendChild(actions);
     }
 
@@ -1725,7 +1866,7 @@
       }
     }
 
-    initializeModalWithStabilityWait();
+    initializeModalWithStabilityWait().catch(renderFailure);
     return { ok: true, opened: true };
   }
 
