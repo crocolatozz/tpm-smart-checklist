@@ -24,6 +24,8 @@ Ekstensi Chrome (Manifest V3) yang mengisi checklist web TPM Urea 1B secara otom
 ## Data
 - Firestore `urea1b-project-database` dipakai bersama repo `crocolatozz/running-status`. Koleksi `equipments` (56 unit, field `tag`, `status`, `updatedAt`) dan dokumen `config/tpm_settings`. Perubahan format harus cocok di kedua repo.
 - Daftar unit ada di `equipment-db.js` dan di `src/data/urea1bEquipments.ts` pada running-status. Keduanya harus sama.
+- Firestore rules hanya menerima 56 unit terdaftar (fungsi `unitTerdaftar()`), field `tag`, `status`, `updatedAt`, dan maksimal 50 kata kunci per daftar. Unit baru wajib ditambahkan di 3 tempat: rules, `equipment-db.js`, dan `src/data/urea1bEquipments.ts` di running-status.
+- Rules dipasang manual oleh pemilik di Firebase Console dan dipakai bersama app lain (DILOC, Kas Grup C, myShift). Selalu minta isi rules terbaru, ubah hanya blok `equipments` dan `config`, dan jangan simpan rules lengkap di repo publik ini.
 - Tarik data hanya saat Popup atau Options dibuka. Jangan menambah polling atau listener real-time (hemat kuota).
 - Tanpa akun login, sesuai keputusan pemilik.
 - Jangan menulis ke Firestore asli saat test. Pakai stub atau blokir jaringan.
