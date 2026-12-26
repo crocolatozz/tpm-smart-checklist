@@ -1,13 +1,14 @@
 # Chrome Extension Studio Template (MV3 Workbench)
 
-Universal live-preview simulator bergaya browser Chrome native (**Universal Chrome Extension Workbench v1.3.0**) untuk merancang dan menguji Chrome/Edge Extension (**Manifest V3**) secara visual di Google AI Studio menggunakan **100% Vanilla HTML, CSS, dan JavaScript** tanpa bundler.
+Universal live-preview simulator bergaya browser Chrome native (**Universal Chrome Extension Workbench v1.3.0**) untuk merancang dan menguji Chrome/Edge Extension (**Manifest V3**) secara visual menggunakan **100% Vanilla HTML, CSS, dan JavaScript** tanpa bundler.
 
 ## Struktur Arsitektur Dua Lapis
 
     /
     ├── index.html             # Native Chrome Browser Workbench, Multi-Tab, Side Panel & Mock MV3 API
-    ├── package.json           # Minimal server config untuk preview AI Studio & GitHub import
-    ├── AI_RULES.md            # Standar koding, CSP Manifest V3, dan aturan hemat token AI
+    ├── package.json           # Script dev, lint, dan test
+    ├── CLAUDE.md              # Aturan dan konteks project untuk Claude Code
+    ├── tests/                 # Automated test (`npm test`)
     ├── CHANGELOG.md           # Catatan riwayat perubahan ekstensi
     ├── README.md              # Dokumentasi utama repository
     └── tpm-smart-checklist/   # Folder inti ekstensi TPM Smart Checklist (v2.6.0, siap Load Unpacked ke Chrome)
@@ -21,7 +22,7 @@ Universal live-preview simulator bergaya browser Chrome native (**Universal Chro
 
 ## Cara Pasang ke Browser (Load Unpacked)
 
-1. Unduh file ZIP project dari AI Studio lalu ekstrak.
+1. Unduh ZIP repository dari GitHub (**Code → Download ZIP**) lalu ekstrak.
 2. Buka `chrome://extensions` atau `edge://extensions` dan aktifkan **Developer mode**.
 3. Klik **Load unpacked** dan pilih **hanya subfolder `/tpm-smart-checklist/`** (jangan pilih folder root `/`).
 
